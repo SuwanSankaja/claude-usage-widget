@@ -7,8 +7,9 @@ struct SettingsView: View {
 
     @AppStorage(Prefs.refreshMinutes) private var refreshMinutes = 5
     @AppStorage(Prefs.showPercentInMenuBar) private var showPercent = true
-    @AppStorage(Prefs.desktopWidgetEnabled) private var widgetEnabled = false
-    @AppStorage(Prefs.widgetFloatsOnTop) private var widgetOnTop = false
+    @AppStorage(Prefs.desktopWidgetEnabled) private var widgetEnabled = true
+    @AppStorage(Prefs.widgetFloatsOnTop) private var widgetOnTop = true
+    @AppStorage(Prefs.animateMascot) private var animateMascot = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -31,11 +32,13 @@ struct SettingsView: View {
 
             section("Display") {
                 Toggle("Show session % in menu bar", isOn: $showPercent)
-                Toggle("Desktop widget", isOn: $widgetEnabled)
+                Toggle("Desktop mascot", isOn: $widgetEnabled)
                     .onChange(of: widgetEnabled) { DesktopWidgetController.shared.syncWithPreferences() }
-                Toggle("Keep widget above other windows", isOn: $widgetOnTop)
+                Toggle("Keep mascot above other windows", isOn: $widgetOnTop)
                     .disabled(!widgetEnabled)
                     .onChange(of: widgetOnTop) { DesktopWidgetController.shared.syncWithPreferences() }
+                Toggle("Animate mascot", isOn: $animateMascot)
+                    .disabled(!widgetEnabled)
             }
 
             section("System") {

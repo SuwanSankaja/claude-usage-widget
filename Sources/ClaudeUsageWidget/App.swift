@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 @main
@@ -22,10 +23,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
         NSApp.setActivationPolicy(.accessory)
+        enableLaunchAtLoginOnce()
         MainActor.assumeIsolated {
             UsageStore.shared.start()
             DesktopWidgetController.shared.syncWithPreferences()
         }
+    }
+
+    /// Start at login by default, but only for the installed copy and only once,
+    /// so turning it off in Settings sticks.
+    private func enableLaunchAtLoginOnce() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Prefs.didSetUpLoginItem),
+              Bundle.main.bundlePath.hasPrefix("/Applications/")
+        else { return }
+        try? SMAppService.mainApp.register()
+        defaults.set(true, forKey: Prefs.didSetUpLoginItem)
     }
 }
 
@@ -35,6 +48,8 @@ enum Prefs {
     static let showRemaining = "showRemaining"
     static let desktopWidgetEnabled = "desktopWidgetEnabled"
     static let widgetFloatsOnTop = "widgetFloatsOnTop"
+    static let animateMascot = "animateMascot"
+    static let didSetUpLoginItem = "didSetUpLoginItem"
 
     static let refreshChoices = [1, 2, 5, 15, 30]
 
@@ -43,8 +58,9 @@ enum Prefs {
             refreshMinutes: 5,
             showPercentInMenuBar: true,
             showRemaining: false,
-            desktopWidgetEnabled: false,
-            widgetFloatsOnTop: false,
+            desktopWidgetEnabled: true,
+            widgetFloatsOnTop: true,
+            animateMascot: true,
         ])
     }
 }

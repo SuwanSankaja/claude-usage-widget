@@ -1,39 +1,109 @@
 import AppKit
 import SwiftUI
 
-/// A borderless, draggable panel that sits on the desktop like a widget.
+@MainActor
+final class WidgetState: ObservableObject {
+    @Published var expanded = false
+    @Published var pinned = false
+    @Published var animationPaused = false
+    /// Horizontal offset that keeps the mascot in place when the card is nudged on screen.
+    @Published var mascotShift: CGFloat = 0
+}
+
+/// Owns the floating mascot panel: placement, hover/click expansion and pausing
+/// the animation whenever nobody can see it.
 @MainActor
 final class DesktopWidgetController {
     static let shared = DesktopWidgetController()
 
+    let state = WidgetState()
     private var panel: WidgetPanel?
+    private var hoverRelay: HoverRelay?
+    private var pendingHover: Task<Void, Never>?
+    private var screensAsleep = false
 
-    var isVisible: Bool { panel?.isVisible ?? false }
+    private static let anchorKey = "mascotTopCenter"
 
     func syncWithPreferences() {
         let defaults = UserDefaults.standard
-        if defaults.bool(forKey: Prefs.desktopWidgetEnabled), UsageStore.shared.isSignedIn {
-            show(floating: defaults.bool(forKey: Prefs.widgetFloatsOnTop))
-        } else {
+        guard defaults.bool(forKey: Prefs.desktopWidgetEnabled) else {
             panel?.orderOut(nil)
+            updatePaused()
+            return
         }
-    }
-
-    private func show(floating: Bool) {
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        panel.level = floating
+        panel.level = defaults.bool(forKey: Prefs.widgetFloatsOnTop)
             ? .floating
             : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         panel.orderFrontRegardless()
+        updatePaused()
     }
 
+    // MARK: - Expansion
+
+    func toggleFromClick() {
+        pendingHover?.cancel()
+        if state.expanded && state.pinned {
+            state.pinned = false
+            setExpanded(false)
+        } else {
+            state.pinned = true
+            setExpanded(true)
+        }
+    }
+
+    private func hoverChanged(_ inside: Bool) {
+        pendingHover?.cancel()
+        if inside && state.expanded { return }
+        if !inside && (state.pinned || !state.expanded) { return }
+        let delay: Duration = inside ? .milliseconds(350) : .milliseconds(600)
+        pendingHover = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.setExpanded(inside)
+        }
+    }
+
+    private func setExpanded(_ expanded: Bool) {
+        guard state.expanded != expanded, let panel else { return }
+        panel.isExpanded = expanded
+        state.mascotShift = expanded ? shiftForExpandedCard(in: panel) : 0
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { state.expanded = expanded }
+        if expanded { UsageStore.shared.refreshIfStale(maxAge: 120) }
+    }
+
+    /// How far the expanded window will be pushed sideways to stay on screen,
+    /// so the mascot can be offset back to where it was.
+    private func shiftForExpandedCard(in panel: WidgetPanel) -> CGFloat {
+        guard let visible = (panel.screen ?? NSScreen.main)?.visibleFrame else { return 0 }
+        let anchorX = panel.frame.midX
+        let width = MascotWidgetView.expandedWidth
+        let left = min(max(anchorX - width / 2, visible.minX), visible.maxX - width)
+        return anchorX - (left + width / 2)
+    }
+
+    // MARK: - Panel
+
     private func makePanel() -> WidgetPanel {
-        let host = NSHostingController(rootView: DesktopWidgetView().environmentObject(UsageStore.shared))
+        let host = NSHostingController(
+            rootView: MascotWidgetView(state: state).environmentObject(UsageStore.shared)
+        )
         host.sizingOptions = [.preferredContentSize]
+        host.view.wantsLayer = true
+        host.view.layer?.backgroundColor = .clear
+
+        let relay = HoverRelay { [weak self] inside in self?.hoverChanged(inside) }
+        host.view.addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: relay,
+            userInfo: nil
+        ))
+        hoverRelay = relay
 
         let panel = WidgetPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 280, height: 190),
+            contentRect: NSRect(x: 0, y: 0, width: 90, height: 90),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -42,20 +112,117 @@ final class DesktopWidgetController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false // drawn by SwiftUI so the transparent margin stays clean
-        panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
 
-        if !panel.setFrameUsingName("DesktopWidget"), let screen = NSScreen.main {
-            let visible = screen.visibleFrame
-            panel.setFrameTopLeftPoint(NSPoint(x: visible.maxX - 300, y: visible.maxY - 20))
+        if let saved = UserDefaults.standard.string(forKey: Self.anchorKey) {
+            panel.restingTopCenter = NSPointFromString(saved)
+        } else if let visible = NSScreen.main?.visibleFrame {
+            panel.restingTopCenter = NSPoint(x: visible.maxX - 80, y: visible.maxY - 16)
         }
-        panel.setFrameAutosaveName("DesktopWidget")
+        panel.onDragEnded = { topCenter in
+            UserDefaults.standard.set(NSStringFromPoint(topCenter), forKey: Self.anchorKey)
+        }
+        panel.keepsTopCenter = true
+        panel.setFrame(panel.frame, display: false, forceReposition: true)
+
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePaused() }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for (name, asleep) in [
+            (NSWorkspace.screensDidSleepNotification, true),
+            (NSWorkspace.screensDidWakeNotification, false),
+            (NSWorkspace.sessionDidResignActiveNotification, true),
+            (NSWorkspace.sessionDidBecomeActiveNotification, false),
+        ] {
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.screensAsleep = asleep
+                    self?.updatePaused()
+                }
+            }
+        }
         return panel
+    }
+
+    private func updatePaused() {
+        let visible = panel.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false
+        let paused = screensAsleep || !visible
+        if state.animationPaused != paused { state.animationPaused = paused }
     }
 }
 
+/// Borderless panel that can be dragged from anywhere and keeps the mascot's
+/// top-center point fixed while the card expands and collapses.
 final class WidgetPanel: NSPanel {
+    var isExpanded = false
+    var keepsTopCenter = false
+    var restingTopCenter: NSPoint?
+    var onDragEnded: ((NSPoint) -> Void)?
+    private var mouseDown: NSEvent?
+
     override var canBecomeKey: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            mouseDown = event
+        case .leftMouseDragged:
+            if let down = mouseDown {
+                let dx = event.locationInWindow.x - down.locationInWindow.x
+                let dy = event.locationInWindow.y - down.locationInWindow.y
+                if hypot(dx, dy) > 3 {
+                    mouseDown = nil
+                    performDrag(with: down)
+                    let topCenter = NSPoint(x: frame.midX, y: frame.maxY)
+                    restingTopCenter = topCenter
+                    onDragEnded?(topCenter)
+                    return
+                }
+            }
+        case .leftMouseUp:
+            mouseDown = nil
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        setFrame(frameRect, display: flag, forceReposition: false)
+    }
+
+    func setFrame(_ frameRect: NSRect, display flag: Bool, forceReposition: Bool) {
+        guard keepsTopCenter, forceReposition || frameRect.size != frame.size else {
+            super.setFrame(frameRect, display: flag)
+            return
+        }
+        // Collapsing returns to where the user left the mascot, even if expanding had to nudge it on screen.
+        let anchor = (isExpanded ? nil : restingTopCenter) ?? NSPoint(x: frame.midX, y: frame.maxY)
+        var rect = frameRect
+        rect.origin = NSPoint(x: anchor.x - rect.width / 2, y: anchor.y - rect.height)
+        if let visible = (screen ?? NSScreen.main)?.visibleFrame {
+            rect.origin.x = min(max(rect.minX, visible.minX), visible.maxX - rect.width)
+            rect.origin.y = min(rect.minY, visible.maxY - rect.height)
+            rect.origin.y = max(rect.minY, visible.minY)
+        }
+        super.setFrame(rect, display: flag)
+    }
+}
+
+private final class HoverRelay: NSResponder {
+    private let handler: (Bool) -> Void
+
+    init(handler: @escaping (Bool) -> Void) {
+        self.handler = handler
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func mouseEntered(with event: NSEvent) { handler(true) }
+    override func mouseExited(with event: NSEvent) { handler(false) }
 }

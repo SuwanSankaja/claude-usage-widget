@@ -8,7 +8,12 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
 
 - **Menu bar meter**: two mini bars (session / week) plus the session % next to them.
 - **Popover card**: plan badge, animated progress bars, reset times, and a "Heads up" pace warning when you're on track to run out before the reset.
-- **Desktop widget**: a frosted-glass panel you can drag anywhere. It sits on the desktop like a native widget, or can float above other windows. Right-click for options.
+- **Desktop mascot**: a little pixel critter that's always on screen and walks in place, blinks and looks around. Below it, a pill shows your session %.
+  - **Hover** to expand the full usage card. **Click** to pin it open, and click again to collapse.
+  - **Drag** it anywhere. It remembers its spot and stays put even when the card is nudged to fit on screen.
+  - Its **mood follows your usage**: calm, then walking faster at 60%, sweating and turning red at 90%+, and asleep while you're signed out.
+  - Right-click for options: keep above windows, animate, hide.
+- **Starts at login** automatically once installed to `/Applications`. You can turn this off in Settings.
 - **Interactive**:
   - Hover a bar to see a live countdown ("Resets in 2h 14m").
   - Click a percentage to switch between *used* and *left*.
@@ -16,6 +21,7 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
 - **Easy sign-in**: log in on claude.ai's own page in a temporary window, or paste a `sessionKey`.
 - **Light on battery**:
   - Native Swift/SwiftUI (~20 MB RAM, 0% CPU when idle).
+  - The mascot's frames are pre-rendered once and played by Core Animation in the system render server, so the animation costs ~0% app CPU. It freezes whenever the mascot is covered, the display sleeps or the screen is locked.
   - One small request every 5 minutes by default, on a timer with tolerance so macOS can batch wake-ups.
   - Pauses while the Mac sleeps.
   - Refreshes automatically right after your session resets.
@@ -39,7 +45,7 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 1. Click the bars icon in the menu bar, then **Sign in to Claude**.
 2. Log in with **email**. Google sign-in often refuses embedded browsers. Once you're logged in, the window closes on its own.
    - Alternative: open claude.ai in your browser. Go to DevTools → Application → Cookies, copy the `sessionKey` value, and paste it under **Use a session key instead**.
-3. Turn on the desktop widget with the ⧉ button in the popover footer, or in Settings.
+3. The mascot appears in the top-right corner. Hover it for your usage, and drag it wherever you like. You can hide or show it with the ⧉ button in the menu bar popover.
 
 ## How it works
 
@@ -49,7 +55,8 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 | claude.ai requests (`/api/organizations`, `/api/organizations/{id}/usage`) | `ClaudeAPI.swift` |
 | Polling, sleep/wake handling, caching | `UsageStore.swift` |
 | Login web view and cookie capture | `LoginWindowController.swift` |
-| Desktop panel | `DesktopWidgetController.swift` |
+| Mascot panel: hover/click expansion, dragging, pausing | `DesktopWidgetController.swift` |
+| Pixel mascot frames and Core Animation loop | `Views/PixelMascot.swift` |
 | UI | `Views/` |
 
 **Privacy:** the session cookie is stored only in your login Keychain and is only ever sent to `claude.ai`.

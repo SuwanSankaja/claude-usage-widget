@@ -79,13 +79,13 @@ struct PopoverView: View {
 }
 
 struct DesktopWidgetToggle: View {
-    @AppStorage(Prefs.desktopWidgetEnabled) private var enabled = false
+    @AppStorage(Prefs.desktopWidgetEnabled) private var enabled = true
 
     var body: some View {
         IconButton(
             systemName: enabled ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle",
             size: 24,
-            help: enabled ? "Hide desktop widget" : "Show desktop widget",
+            help: enabled ? "Hide desktop mascot" : "Show desktop mascot",
             tint: enabled ? Theme.claude : .primary
         ) {
             enabled.toggle()
