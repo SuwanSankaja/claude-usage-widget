@@ -7,18 +7,25 @@ struct SignInOptions: View {
     var body: some View {
         let browser = flow.defaultBrowser
         VStack(alignment: .leading, spacing: 8) {
-            if case .waiting(let name) = flow.phase {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Finish signing in to Claude in \(name)…")
-                        .font(.system(size: 11.5))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Cancel") { flow.cancel() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+            if case .scanning(let name) = flow.phase {
+                progress("Looking for Claude logins in \(name)…")
+            } else if case .waiting(let name, let switching) = flow.phase {
+                progress(switching
+                    ? "In \(name), open Claude, log out (your name at the bottom left → Log out), then sign in with the account you want."
+                    : "Sign in to Claude in \(name). This updates automatically once you're in.")
+            } else if case .choosing(let name, let accounts) = flow.phase {
+                Text("Choose a Claude account from \(name)")
+                    .font(.system(size: 12, weight: .semibold))
+                VStack(spacing: 6) {
+                    ForEach(accounts) { account in
+                        AccountRow(account: account) { flow.choose(account) }
+                    }
                 }
+                Button("Use a different account…") { flow.useDifferentAccount() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.claude)
+                privateWindowLink
             } else if case .needsPermission(let name) = flow.phase {
                 Text("macOS needs your OK before Claude Usage can read \(name)'s login.")
                     .font(.system(size: 11.5, weight: .medium))
@@ -34,23 +41,14 @@ struct SignInOptions: View {
                     SecondaryButton(title: "Open Settings") { flow.openPrivacySettings() }
                     PrimaryButton(title: "Restart") { flow.relaunchAndRetry() }
                 }
-                Button("Use a private sign-in window instead") {
-                    flow.cancel()
-                    LoginWindowController.shared.show()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.claude)
+                privateWindowLink
             } else if let browser, browser.canImportSession {
                 PrimaryButton(title: "Sign in with \(browser.name)") { flow.start() }
-                Text("Uses your existing \(browser.name) login. macOS will ask once to let Claude Usage read \(browser.name)'s cookies. Choose **Always Allow**.")
+                Text("Lists the Claude accounts signed in to \(browser.name) so you can pick one. macOS will ask once to let Claude Usage read \(browser.name)'s cookies. Choose **Always Allow**.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Use a private sign-in window instead") { LoginWindowController.shared.show() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.claude)
+                privateWindowLink
             } else {
                 PrimaryButton(title: "Sign in to Claude") { LoginWindowController.shared.show() }
             }
@@ -62,6 +60,69 @@ struct SignInOptions: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var privateWindowLink: some View {
+        Button("Use a private sign-in window instead") {
+            flow.cancel()
+            LoginWindowController.shared.show()
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11))
+        .foregroundStyle(Theme.claude)
+    }
+
+    private func progress(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(message)
+                .font(.system(size: 11.5))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Cancel") { flow.cancel() }
+                .buttonStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct AccountRow: View {
+    let account: BrowserSignIn.Account
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(String(account.label.prefix(1)).uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Theme.claude))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(account.label)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text([account.plan.isEmpty ? nil : "\(account.plan) plan", "\(account.profileName) profile"]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.primary.opacity(hovering ? 0.12 : 0.06)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

@@ -43,7 +43,9 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 ## Usage
 
 1. Hover the mascot, or click the menu bar icon, then click **Sign in with \<your default browser\>**.
-2. claude.ai opens in your normal browser, with your saved Google accounts. If you're already logged in there, this is instant. The app picks up the session as soon as you're signed in.
+2. The app lists every Claude account signed in across your browser profiles, with its email, plan and profile. Pick one.
+   - **Use a different account…** opens claude.ai in your browser, with your saved Google and Apple accounts. Log out there and sign in with another account. The app picks up the new login automatically.
+   - If no browser profile is signed in yet, claude.ai opens straight away so you can sign in.
    - macOS asks once to let Claude Usage read the browser's cookie key from the Keychain. Choose **Always Allow**.
    - If macOS blocks access to the browser's data, turn on **Claude Usage** under System Settings → Privacy & Security → **Full Disk Access**. The sign-in screen has a button that opens it.
    - Only the claude.ai `sessionKey` and `lastActiveOrg` cookies are read. Supported browsers: Brave, Chrome, Edge, Arc, Vivaldi, Opera, Chromium and Firefox.

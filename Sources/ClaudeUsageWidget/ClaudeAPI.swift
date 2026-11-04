@@ -50,6 +50,15 @@ struct ClaudeAPI {
         return usage
     }
 
+    /// The signed-in person's email (or name), for telling accounts apart.
+    func fetchAccountLabel() async -> String? {
+        guard let account = try? await getJSON("api/account") as? [String: Any] else { return nil }
+        for key in ["email_address", "email", "full_name", "display_name"] {
+            if let value = account[key] as? String, !value.isEmpty { return value }
+        }
+        return nil
+    }
+
     /// Prefers the org the user last used on claude.ai, then paid chat orgs.
     func pickOrganization(from orgs: [[String: Any]]) -> [String: Any]? {
         let chatOrgs = orgs.filter { ($0["capabilities"] as? [String] ?? []).contains("chat") }

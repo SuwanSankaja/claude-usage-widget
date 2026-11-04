@@ -87,46 +87,58 @@ struct BrowserSessionReader: Sendable {
 
     /// The browser's cookie databases, one per profile. Throws if macOS blocks access
     /// to the browser's data (this is also what triggers the macOS permission prompt).
-    func cookieFiles() throws -> [URL] {
+    func cookieFiles() throws -> [(profile: String, url: URL)] {
         switch browser.engine {
         case .chromium(let directory, _):
             let root = applicationSupport.appendingPathComponent(directory)
             return try profiles(in: root)
                 .filter { $0 == "Default" || $0.hasPrefix("Profile ") }
-                .flatMap { profile in
-                    ["Network/Cookies", "Cookies"].map { root.appendingPathComponent(profile).appendingPathComponent($0) }
+                .compactMap { profile in
+                    ["Network/Cookies", "Cookies"]
+                        .map { root.appendingPathComponent(profile).appendingPathComponent($0) }
+                        .first { FileManager.default.fileExists(atPath: $0.path) }
+                        .map { (profile, $0) }
                 }
-                .filter { FileManager.default.fileExists(atPath: $0.path) }
         case .firefox:
             let root = applicationSupport.appendingPathComponent("Firefox/Profiles")
             return try profiles(in: root)
-                .map { root.appendingPathComponent($0).appendingPathComponent("cookies.sqlite") }
-                .filter { FileManager.default.fileExists(atPath: $0.path) }
+                .map { ($0, root.appendingPathComponent($0).appendingPathComponent("cookies.sqlite")) }
+                .filter { FileManager.default.fileExists(atPath: $0.1.path) }
         case nil:
             return []
         }
     }
 
-    /// A ready-to-use Cookie header from the most recently used profile that is signed in to claude.ai.
-    func sessionCookieHeader(key: Data?) throws -> String? {
+    /// Every browser profile that is signed in to claude.ai, most recently used first.
+    func sessions(key: Data?) throws -> [ProfileSession] {
         let files = try cookieFiles()
-        let found: [ProfileCookies]
+        let names = profileDisplayNames()
+        let found: [(String, ProfileCookies)]
         switch browser.engine {
         case .chromium:
-            guard let key else { return nil }
-            found = files.compactMap { readChromium($0, key: key) }
+            guard let key else { return [] }
+            found = files.compactMap { file in readChromium(file.url, key: key).map { (file.profile, $0) } }
         case .firefox:
-            found = files.compactMap(readFirefox)
+            found = files.compactMap { file in readFirefox(file.url).map { (file.profile, $0) } }
         case nil:
-            return nil
+            return []
         }
-        guard let best = found.max(by: { $0.lastAccess < $1.lastAccess }) else { return nil }
-        var header = "sessionKey=\(best.sessionKey)"
-        if let org = best.lastActiveOrg { header += "; lastActiveOrg=\(org)" }
-        return header
+        return found
+            .sorted { $0.1.lastAccess > $1.1.lastAccess }
+            .map { profile, cookies in
+                var header = "sessionKey=\(cookies.sessionKey)"
+                if let org = cookies.lastActiveOrg { header += "; lastActiveOrg=\(org)" }
+                return ProfileSession(cookieHeader: header, profileName: names[profile] ?? profile)
+            }
     }
 
     // MARK: - Profiles
+
+    struct ProfileSession: Sendable, Hashable {
+        var cookieHeader: String
+        /// The browser's own name for the profile, e.g. "Personal" or "Work".
+        var profileName: String
+    }
 
     private struct ProfileCookies {
         var sessionKey: String
@@ -136,6 +148,26 @@ struct BrowserSessionReader: Sendable {
 
     private var applicationSupport: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+    }
+
+    /// Chromium keeps profile names ("Personal", "Work"…) in "Local State";
+    /// Firefox profile folders are "<random>.<name>".
+    private func profileDisplayNames() -> [String: String] {
+        switch browser.engine {
+        case .chromium(let directory, _):
+            let file = applicationSupport.appendingPathComponent(directory).appendingPathComponent("Local State")
+            guard let data = try? Data(contentsOf: file),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let cache = (json["profile"] as? [String: Any])?["info_cache"] as? [String: [String: Any]]
+            else { return [:] }
+            return cache.compactMapValues { $0["name"] as? String }
+        case .firefox:
+            let root = applicationSupport.appendingPathComponent("Firefox/Profiles")
+            let folders = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+            return Dictionary(uniqueKeysWithValues: folders.map { ($0, $0.split(separator: ".", maxSplits: 1).last.map(String.init) ?? $0) })
+        case nil:
+            return [:]
+        }
     }
 
     private func profiles(in root: URL) throws -> [String] {

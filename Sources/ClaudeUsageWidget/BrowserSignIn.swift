@@ -1,20 +1,36 @@
 import AppKit
 
-/// "Sign in with <default browser>": opens claude.ai in the user's own browser
-/// (with their saved accounts) and picks up the session once they're logged in.
+/// "Sign in with <default browser>": finds the claude.ai logins in the user's own
+/// browser profiles and lets them pick one, or log in to another account there.
 @MainActor
 final class BrowserSignIn: ObservableObject {
     static let shared = BrowserSignIn()
 
+    /// A claude.ai login found in one of the browser's profiles.
+    struct Account: Identifiable, Equatable {
+        var id: String { cookieHeader }
+        let cookieHeader: String
+        /// Email when claude.ai shares it, otherwise the organization name.
+        let label: String
+        let plan: String
+        let profileName: String
+    }
+
     enum Phase: Equatable {
         case idle
-        case waiting(browser: String)
+        case scanning(browser: String)
+        case choosing(browser: String, accounts: [Account])
+        /// Waiting for a login (other than `known`) to appear in the browser.
+        case waiting(browser: String, switching: Bool)
         case needsPermission(browser: String)
         case failed(String)
     }
 
     @Published private(set) var phase: Phase = .idle
     private var task: Task<Void, Never>?
+    private var context: (browser: Browser, reader: BrowserSessionReader, key: Data?)?
+    /// Logins already offered (or rejected), so "use a different account" waits for a new one.
+    private var known: Set<String> = []
 
     var defaultBrowser: Browser? { Browser.systemDefault() }
 
@@ -24,8 +40,22 @@ final class BrowserSignIn: ObservableObject {
             return
         }
         task?.cancel()
-        phase = .waiting(browser: browser.name)
-        task = Task { await run(browser) }
+        phase = .scanning(browser: browser.name)
+        task = Task { await scan(browser) }
+    }
+
+    func choose(_ account: Account) {
+        finish(account.cookieHeader)
+    }
+
+    /// Opens claude.ai in the browser so the user can switch to (or log in with)
+    /// another account there, then picks up the new login.
+    func useDifferentAccount() {
+        guard let context else { return start() }
+        task?.cancel()
+        let switching = !known.isEmpty
+        phase = .waiting(browser: context.browser.name, switching: switching)
+        task = Task { await waitForNewLogin(context.browser, context.reader, key: context.key) }
     }
 
     func cancel() {
@@ -34,45 +64,91 @@ final class BrowserSignIn: ObservableObject {
         phase = .idle
     }
 
-    private func run(_ browser: Browser) async {
+    // MARK: - Flow
+
+    private func scan(_ browser: Browser) async {
         let reader = BrowserSessionReader(browser: browser)
-        var rejected: Set<String> = []
+        known = []
         do {
             // Check access to the browser's data first (macOS may ask), so we don't
             // ask for the Keychain key when the cookies can't be read anyway.
             _ = try await Task.detached { try reader.cookieFiles() }.value
             // Asks macOS for the browser's cookie key once (Keychain prompt).
             let key = try await Task.detached { try reader.encryptionKey() }.value
+            context = (browser, reader, key)
 
-            if let header = try await validSession(reader, key: key, rejected: &rejected) {
-                return finish(header)
+            let accounts = try await validAccounts(reader, key: key)
+            if accounts.isEmpty {
+                phase = .waiting(browser: browser.name, switching: false)
+                await waitForNewLogin(browser, reader, key: key)
+            } else {
+                phase = .choosing(browser: browser.name, accounts: accounts)
             }
+        } catch {
+            handle(error, browser: browser)
+        }
+    }
 
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
-            _ = try? await NSWorkspace.shared.open(
-                [URL(string: "https://claude.ai/login")!],
-                withApplicationAt: browser.appURL,
-                configuration: configuration
-            )
-
+    private func waitForNewLogin(_ browser: Browser, _ reader: BrowserSessionReader, key: Data?) async {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        _ = try? await NSWorkspace.shared.open(
+            [URL(string: "https://claude.ai/login")!],
+            withApplicationAt: browser.appURL,
+            configuration: configuration
+        )
+        do {
             // Browsers write new cookies to disk lazily, so keep checking for a while.
             let deadline = Date.now.addingTimeInterval(5 * 60)
             while Date.now < deadline {
                 try await Task.sleep(for: .seconds(2))
-                if let header = try await validSession(reader, key: key, rejected: &rejected) {
-                    return finish(header)
+                if let account = try await validAccounts(reader, key: key).first {
+                    return finish(account.cookieHeader)
                 }
             }
-            phase = .failed("Didn't find a Claude login in \(browser.name) yet. Sign in there, then try again.")
-        } catch is CancellationError {
-            phase = .idle
-        } catch BrowserSessionError.dataAccessDenied {
-            phase = .needsPermission(browser: browser.name)
+            phase = .failed("Didn't see a new Claude login in \(browser.name). Sign in there, then try again.")
         } catch {
-            phase = .failed(error.localizedDescription)
+            handle(error, browser: browser)
         }
     }
+
+    private func handle(_ error: Error, browser: Browser) {
+        switch error {
+        case is CancellationError: break
+        case BrowserSessionError.dataAccessDenied: phase = .needsPermission(browser: browser.name)
+        default: phase = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Logins in the browser that claude.ai still accepts and that we haven't seen yet.
+    private func validAccounts(_ reader: BrowserSessionReader, key: Data?) async throws -> [Account] {
+        let sessions = try await Task.detached { try reader.sessions(key: key) }.value
+        var accounts: [Account] = []
+        for session in sessions where !known.contains(session.cookieHeader) {
+            known.insert(session.cookieHeader)
+            let api = ClaudeAPI(cookieHeader: session.cookieHeader)
+            guard let orgs = try? await api.fetchOrganizations() else { continue } // expired or offline
+            let org = api.pickOrganization(from: orgs)
+            let label = await api.fetchAccountLabel() ?? org?["name"] as? String ?? "Claude account"
+            // The same person can be signed in from two profiles; list them once.
+            guard !accounts.contains(where: { $0.label == label }) else { continue }
+            accounts.append(Account(
+                cookieHeader: session.cookieHeader,
+                label: label,
+                plan: org.map(UsageParser.planName(for:)) ?? "",
+                profileName: session.profileName
+            ))
+        }
+        return accounts
+    }
+
+    private func finish(_ header: String) {
+        task = nil
+        phase = .idle
+        UsageStore.shared.signIn(cookieHeader: header)
+    }
+
+    // MARK: - Permissions
 
     private static let resumeKey = "resumeBrowserSignInAfterRelaunch"
 
@@ -98,29 +174,5 @@ final class BrowserSignIn: ObservableObject {
     func openPrivacySettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-    }
-
-    /// Returns the browser's session only if claude.ai still accepts it.
-
-    private func validSession(_ reader: BrowserSessionReader, key: Data?, rejected: inout Set<String>) async throws -> String? {
-        guard let header = try await Task.detached(operation: { try reader.sessionCookieHeader(key: key) }).value,
-              !rejected.contains(header)
-        else { return nil }
-        do {
-            _ = try await ClaudeAPI(cookieHeader: header).fetchOrganizations()
-            return header
-        } catch ClaudeAPIError.sessionExpired {
-            rejected.insert(header)
-            return nil
-        } catch {
-            // Network hiccup: let the normal refresh surface any real problem.
-            return header
-        }
-    }
-
-    private func finish(_ header: String) {
-        task = nil
-        phase = .idle
-        UsageStore.shared.signIn(cookieHeader: header)
     }
 }
