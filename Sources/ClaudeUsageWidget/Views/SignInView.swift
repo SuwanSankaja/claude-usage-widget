@@ -28,17 +28,7 @@ struct SignInView: View {
                     .multilineTextAlignment(.center)
             }
 
-            Button {
-                LoginWindowController.shared.show()
-            } label: {
-                Text("Sign in to Claude")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .foregroundStyle(.white)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.claude))
-            }
-            .buttonStyle(.plain)
+            SignInOptions()
 
             DisclosureGroup(isExpanded: $showKeyField) {
                 HStack {

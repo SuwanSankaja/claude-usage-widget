@@ -42,9 +42,14 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 
 ## Usage
 
-1. Click the bars icon in the menu bar, then **Sign in to Claude**.
-2. Log in with **email**. Google sign-in often refuses embedded browsers. Once you're logged in, the window closes on its own.
-   - Alternative: open claude.ai in your browser. Go to DevTools → Application → Cookies, copy the `sessionKey` value, and paste it under **Use a session key instead**.
+1. Hover the mascot, or click the menu bar icon, then click **Sign in with \<your default browser\>**.
+2. claude.ai opens in your normal browser, with your saved Google accounts. If you're already logged in there, this is instant. The app picks up the session as soon as you're signed in.
+   - macOS asks once to let Claude Usage read the browser's cookie key from the Keychain. Choose **Always Allow**.
+   - If macOS blocks access to the browser's data, turn on **Claude Usage** under System Settings → Privacy & Security → **Full Disk Access**. The sign-in screen has a button that opens it.
+   - Only the claude.ai `sessionKey` and `lastActiveOrg` cookies are read. Supported browsers: Brave, Chrome, Edge, Arc, Vivaldi, Opera, Chromium and Firefox.
+3. Alternatives:
+   - **Use a private sign-in window**: claude.ai's login in a separate window with its own empty cookie store.
+   - **Use a session key**: paste a `sessionKey` cookie copied from your browser's DevTools.
 3. The mascot appears in the top-right corner. Hover it for your usage, and drag it wherever you like. You can hide or show it with the ⧉ button in the menu bar popover.
 
 ## How it works
@@ -54,7 +59,9 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 | Menu bar scene and preferences | `Sources/ClaudeUsageWidget/App.swift` |
 | claude.ai requests (`/api/organizations`, `/api/organizations/{id}/usage`) | `ClaudeAPI.swift` |
 | Polling, sleep/wake handling, caching | `UsageStore.swift` |
-| Login web view and cookie capture | `LoginWindowController.swift` |
+| Sign in through the default browser | `BrowserSignIn.swift` |
+| Reading and decrypting the browser's claude.ai cookies | `BrowserSession.swift` |
+| Private login window (with Google/Apple popups) | `LoginWindowController.swift` |
 | Mascot panel: hover/click expansion, dragging, pausing | `DesktopWidgetController.swift` |
 | Pixel mascot frames and Core Animation loop | `Views/PixelMascot.swift` |
 | UI | `Views/` |
@@ -65,7 +72,7 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 
 ### Keychain prompt after rebuilding
 
-The app is ad-hoc signed. After you rebuild it, macOS may ask once whether it may read its Keychain item. Choose **Always Allow**.
+The app is ad-hoc signed, so macOS treats every rebuild as a new app. After rebuilding, it may ask again for its own Keychain item and the browser's cookie key; choose **Always Allow**. A Full Disk Access grant may also need to be switched off and on again.
 
 ## License
 

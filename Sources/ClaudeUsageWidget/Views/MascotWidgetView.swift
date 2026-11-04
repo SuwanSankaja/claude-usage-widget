@@ -137,17 +137,7 @@ private struct ExpandedCard: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
-            Button {
-                LoginWindowController.shared.show()
-            } label: {
-                Text("Sign in to Claude")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .foregroundStyle(.white)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.claude))
-            }
-            .buttonStyle(.plain)
+            SignInOptions()
         }
     }
 
