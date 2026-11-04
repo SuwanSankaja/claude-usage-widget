@@ -74,6 +74,26 @@ final class BrowserSignIn: ObservableObject {
         }
     }
 
+    private static let resumeKey = "resumeBrowserSignInAfterRelaunch"
+
+    /// macOS only applies a new Full Disk Access grant to freshly launched apps,
+    /// so relaunch and pick the browser sign-in up again.
+    func relaunchAndRetry() {
+        UserDefaults.standard.set(true, forKey: Self.resumeKey)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+
+    /// Continues a sign-in that was interrupted by `relaunchAndRetry()`.
+    func resumeAfterRelaunchIfNeeded() {
+        guard UserDefaults.standard.bool(forKey: Self.resumeKey) else { return }
+        UserDefaults.standard.removeObject(forKey: Self.resumeKey)
+        if !UsageStore.shared.isSignedIn { start() }
+    }
+
     /// Opens Full Disk Access and reveals this app in Finder, so it can be dragged into the list.
     func openPrivacySettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)

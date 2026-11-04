@@ -22,8 +22,18 @@ cp "$BIN_DIR/$PRODUCT" "$APP/Contents/MacOS/$EXECUTABLE"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 sed "s/__VERSION__/$VERSION/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 
-echo "→ Signing (ad-hoc)"
-codesign --force --sign - --timestamp=none "$APP"
+# Sign with a real identity when one exists, so macOS privacy grants (Full Disk
+# Access) and Keychain "Always Allow" survive rebuilds. Ad-hoc signatures change
+# with every build, which makes macOS treat each build as a new app.
+IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null \
+  | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)}"
+if [[ -n "$IDENTITY" ]]; then
+  echo "→ Signing as $IDENTITY"
+  codesign --force --sign "$IDENTITY" --timestamp=none "$APP"
+else
+  echo "→ Signing (ad-hoc; permissions will need re-granting after each rebuild)"
+  codesign --force --sign - --timestamp=none "$APP"
+fi
 
 if [[ "${1:-}" == "--install" ]]; then
   echo "→ Installing to /Applications"

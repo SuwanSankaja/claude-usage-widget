@@ -20,16 +20,23 @@ struct SignInOptions: View {
                         .foregroundStyle(.secondary)
                 }
             } else if case .needsPermission(let name) = flow.phase {
-                Text("macOS is blocking access to \(name)'s data. Add **Claude Usage** to **Full Disk Access**: drag it from the Finder window into the list (or click **+**), turn it on, then try again.")
-                    .font(.system(size: 11.5))
+                Text("macOS needs your OK before Claude Usage can read \(name)'s login.")
+                    .font(.system(size: 11.5, weight: .medium))
                     .fixedSize(horizontal: false, vertical: true)
-                PrimaryButton(title: "Open Privacy Settings") { flow.openPrivacySettings() }
-                VStack(alignment: .leading, spacing: 6) {
-                    Button("Try again") { flow.start() }
-                    Button("Use a private sign-in window instead") {
-                        flow.cancel()
-                        LoginWindowController.shared.show()
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("1. Open **Full Disk Access** and turn on **Claude Usage**.")
+                    Text("2. Restart Claude Usage so macOS applies it.")
+                }
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    SecondaryButton(title: "Open Settings") { flow.openPrivacySettings() }
+                    PrimaryButton(title: "Restart") { flow.relaunchAndRetry() }
+                }
+                Button("Use a private sign-in window instead") {
+                    flow.cancel()
+                    LoginWindowController.shared.show()
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 11))
@@ -55,6 +62,23 @@ struct SignInOptions: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+struct SecondaryButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.10)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

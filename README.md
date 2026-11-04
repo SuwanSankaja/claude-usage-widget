@@ -70,9 +70,13 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 
 **Note:** the usage endpoint is the internal one the claude.ai web app uses. It isn't a public API, so it could change without notice.
 
-### Keychain prompt after rebuilding
+### Signing and permissions
 
-The app is ad-hoc signed, so macOS treats every rebuild as a new app. After rebuilding, it may ask again for its own Keychain item and the browser's cookie key; choose **Always Allow**. A Full Disk Access grant may also need to be switched off and on again.
+`build-app.sh` signs with your **Apple Development** identity when one is installed. Xcode creates it when you sign in with an Apple ID. With a stable signature, macOS keeps Full Disk Access and Keychain **Always Allow** across rebuilds.
+
+Without that identity, the app is ad-hoc signed, and macOS treats every rebuild as a new app. You'd need to grant the permissions again each time. You can set `SIGN_IDENTITY` to choose a different identity.
+
+macOS only applies a new Full Disk Access grant after the app restarts. The sign-in card has a **Restart** button for this, and sign-in continues automatically afterwards.
 
 ## License
 

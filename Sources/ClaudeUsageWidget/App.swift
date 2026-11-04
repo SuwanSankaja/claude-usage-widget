@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             UsageStore.shared.start()
             DesktopWidgetController.shared.syncWithPreferences()
+            BrowserSignIn.shared.resumeAfterRelaunchIfNeeded()
         }
     }
 
