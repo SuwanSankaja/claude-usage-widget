@@ -13,6 +13,7 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
   - **Drag** it anywhere. It remembers its spot and stays put even when the card is nudged to fit on screen.
   - Its **mood follows your usage**: calm, then walking faster at 60%, sweating and turning red at 90%+, and asleep while you're signed out.
   - Right-click for options: keep above windows, animate, hide.
+  - Resize it with **Settings → Display → Mascot size** (60–200%). It stays crisp at any size.
 - **Starts at login** automatically once installed to `/Applications`. You can turn this off in Settings.
 - **Interactive**:
   - Hover a bar to see a live countdown ("Resets in 2h 14m").

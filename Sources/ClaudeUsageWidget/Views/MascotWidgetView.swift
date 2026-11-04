@@ -7,6 +7,7 @@ struct MascotWidgetView: View {
     @AppStorage(Prefs.animateMascot) private var animate = true
     @AppStorage(Prefs.widgetFloatsOnTop) private var floatsOnTop = true
     @AppStorage(Prefs.desktopWidgetEnabled) private var enabled = true
+    @AppStorage(Prefs.mascotScale) private var mascotScale = 1.0
 
     static let cardWidth: CGFloat = 280
     static let outerPadding: CGFloat = 12
@@ -14,16 +15,16 @@ struct MascotWidgetView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            VStack(spacing: 4) {
+            VStack(spacing: 4 * mascotScale) {
                 PixelMascot(
                     mood: MascotMood(store: store),
                     lookingAround: store.isRefreshing,
                     paused: !animate || state.animationPaused
                 )
-                .frame(width: MascotRenderer.pointSize.width, height: MascotRenderer.pointSize.height)
+                .frame(width: MascotRenderer.pointSize.width * mascotScale, height: MascotRenderer.pointSize.height * mascotScale)
                 .scaleEffect(state.cardVisible ? 1.06 : 1, anchor: .bottom)
 
-                UsagePill(pinned: state.pinned)
+                UsagePill(pinned: state.pinned, scale: mascotScale)
             }
             .contentShape(Rectangle())
             .onTapGesture { DesktopWidgetController.shared.toggleFromClick() }
@@ -60,13 +61,14 @@ struct MascotWidgetView: View {
 private struct UsagePill: View {
     @EnvironmentObject private var store: UsageStore
     let pinned: Bool
+    var scale: CGFloat = 1
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 5 * scale) {
             if let session = store.snapshot?.session {
                 Circle()
                     .fill(Theme.barColors(for: session.utilization)[1])
-                    .frame(width: 6, height: 6)
+                    .frame(width: 6 * scale, height: 6 * scale)
                 Text(UsageFormat.percentLabel(session.utilization, remaining: false))
                     .monospacedDigit()
                     .contentTransition(.numericText(value: session.utilization))
@@ -75,14 +77,14 @@ private struct UsagePill: View {
             }
             if pinned {
                 Image(systemName: "pin.fill")
-                    .font(.system(size: 8))
+                    .font(.system(size: 8 * scale))
                     .foregroundStyle(Theme.claude)
             }
         }
-        .font(.system(size: 11, weight: .semibold, design: .rounded))
-        .padding(.horizontal, 9)
-        .padding(.vertical, 3)
-        .widgetBackground(cornerRadius: 10)
+        .font(.system(size: 11 * scale, weight: .semibold, design: .rounded))
+        .padding(.horizontal, 9 * scale)
+        .padding(.vertical, 3 * scale)
+        .widgetBackground(cornerRadius: 10 * scale)
     }
 }
 

@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.desktopWidgetEnabled) private var widgetEnabled = true
     @AppStorage(Prefs.widgetFloatsOnTop) private var widgetOnTop = true
     @AppStorage(Prefs.animateMascot) private var animateMascot = true
+    @AppStorage(Prefs.mascotScale) private var mascotScale = 1.0
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -46,6 +47,21 @@ struct SettingsView: View {
                 Toggle("Show session % in menu bar", isOn: $showPercent)
                 Toggle("Desktop mascot", isOn: $widgetEnabled)
                     .onChange(of: widgetEnabled) { DesktopWidgetController.shared.syncWithPreferences() }
+                HStack(spacing: 8) {
+                    Text("Mascot size")
+                    Image(systemName: "textformat.size.smaller")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Slider(value: $mascotScale, in: Prefs.mascotScaleRange, step: 0.1)
+                    Image(systemName: "textformat.size.larger")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                    Text("\(Int((mascotScale * 100).rounded()))%")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(width: 42, alignment: .trailing)
+                }
+                .disabled(!widgetEnabled)
                 Toggle("Keep mascot above other windows", isOn: $widgetOnTop)
                     .disabled(!widgetEnabled)
                     .onChange(of: widgetOnTop) { DesktopWidgetController.shared.syncWithPreferences() }

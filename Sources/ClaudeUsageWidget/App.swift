@@ -59,6 +59,8 @@ enum Prefs {
     static let desktopWidgetEnabled = "desktopWidgetEnabled"
     static let widgetFloatsOnTop = "widgetFloatsOnTop"
     static let animateMascot = "animateMascot"
+    static let mascotScale = "mascotScale"
+    static let mascotScaleRange: ClosedRange<Double> = 0.6...2.0
     static let didSetUpLoginItem = "didSetUpLoginItem"
 
     static let refreshChoices = [1, 2, 5, 15, 30]
@@ -71,6 +73,7 @@ enum Prefs {
             desktopWidgetEnabled: true,
             widgetFloatsOnTop: true,
             animateMascot: true,
+            mascotScale: 1.0,
         ])
     }
 }

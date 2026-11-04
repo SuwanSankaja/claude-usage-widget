@@ -88,7 +88,12 @@ final class MascotLayerView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        stage.frame = bounds
+        // The critter is laid out on a fixed 64 × 46 pt stage and scaled to fit,
+        // so it stays crisp at any mascot size.
+        let scale = bounds.width / MascotRenderer.pointSize.width
+        stage.bounds = CGRect(origin: .zero, size: MascotRenderer.pointSize)
+        stage.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        stage.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
         CATransaction.commit()
     }
 
@@ -109,7 +114,7 @@ final class MascotLayerView: NSView {
         defer { CATransaction.commit() }
 
         stage.sublayers?.forEach { $0.removeFromSuperlayer() }
-        stage.frame = bounds
+        stage.bounds = CGRect(origin: .zero, size: MascotRenderer.pointSize)
 
         let u = Self.u
         let mood = config.mood
