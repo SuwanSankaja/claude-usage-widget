@@ -106,14 +106,15 @@ enum UsageFormat {
         return "Resets in \(formatter.string(from: interval) ?? "")"
     }
 
-    /// "Saturday night", "tomorrow morning", "tonight"…
-    static func dayPhrase(_ date: Date) -> String {
+    /// An unambiguous moment: "today at 21:39", "tomorrow at 09:00" or "Sat, 7 Nov at 15:00".
+    static func exactTime(_ date: Date, now: Date = .now) -> String {
         let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: date)
-        let part = hour < 12 ? "morning" : hour < 17 ? "afternoon" : hour < 21 ? "evening" : "night"
-        if calendar.isDateInToday(date) { return part == "night" ? "tonight" : "this \(part)" }
-        if calendar.isDateInTomorrow(date) { return "tomorrow \(part)" }
-        return "\(date.formatted(.dateTime.weekday(.wide))) \(part)"
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) { return "today at \(time)" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(date, inSameDayAs: tomorrow) { return "tomorrow at \(time)" }
+        let day = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return "\(day) at \(time)"
     }
 
     /// Mirrors the "Heads up" note on claude.ai when the weekly pace is too fast.
@@ -127,7 +128,6 @@ enum UsageFormat {
               let reset = weekly.resetsAt,
               let runOut = weekly.projectedRunOut(windowLength: UsageWindow.weekLength, now: now)
         else { return nil }
-        let resetDay = reset.formatted(.dateTime.month(.abbreviated).day())
-        return "At this pace you'll run out \(dayPhrase(runOut)), before the \(resetDay) reset."
+        return "At this pace you'll run out around \(exactTime(runOut, now: now)), before your weekly reset on \(exactTime(reset, now: now))."
     }
 }
