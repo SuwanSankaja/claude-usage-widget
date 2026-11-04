@@ -3,7 +3,10 @@ import SwiftUI
 
 @MainActor
 final class WidgetState: ObservableObject {
+    /// The card is in the layout (the window is at its expanded size).
     @Published var expanded = false
+    /// The card is shown. It fades in after the window grows and out before it shrinks.
+    @Published var cardVisible = false
     @Published var pinned = false
     @Published var animationPaused = false
     /// Horizontal offset that keeps the mascot in place when the card is nudged on screen.
@@ -20,6 +23,7 @@ final class DesktopWidgetController {
     private var panel: WidgetPanel?
     private var hoverRelay: HoverRelay?
     private var pendingHover: Task<Void, Never>?
+    private var pendingCollapse: Task<Void, Never>?
     private var screensAsleep = false
 
     private static let anchorKey = "mascotTopCenter"
@@ -44,7 +48,7 @@ final class DesktopWidgetController {
 
     func toggleFromClick() {
         pendingHover?.cancel()
-        if state.expanded && state.pinned {
+        if state.cardVisible && state.pinned {
             state.pinned = false
             setExpanded(false)
         } else {
@@ -55,9 +59,9 @@ final class DesktopWidgetController {
 
     private func hoverChanged(_ inside: Bool) {
         pendingHover?.cancel()
-        if inside && state.expanded { return }
-        if !inside && (state.pinned || !state.expanded) { return }
-        let delay: Duration = inside ? .milliseconds(350) : .milliseconds(600)
+        if inside && state.cardVisible { return }
+        if !inside && (state.pinned || !state.cardVisible) { return }
+        let delay: Duration = inside ? .milliseconds(300) : .milliseconds(600)
         pendingHover = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
@@ -66,20 +70,39 @@ final class DesktopWidgetController {
     }
 
     private func setExpanded(_ expanded: Bool) {
-        guard state.expanded != expanded, let panel else { return }
+        guard let panel else { return }
         if expanded {
-            let layout = expandedLayout(for: panel)
-            panel.expandedLeft = layout.left
-            panel.mascotShift = layout.shift
-            state.mascotShift = layout.shift
+            pendingCollapse?.cancel()
+            pendingCollapse = nil
+            if !state.expanded {
+                // Grow the window first (the card is still invisible)…
+                let layout = expandedLayout(for: panel)
+                panel.expandedLeft = layout.left
+                panel.mascotShift = layout.shift
+                panel.isExpanded = true
+                state.mascotShift = layout.shift
+                state.expanded = true
+            }
+            // …then ease the card in on the next frame.
+            Task { @MainActor in
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { self.state.cardVisible = true }
+            }
+            UsageStore.shared.refreshIfStale(maxAge: 120)
         } else {
-            panel.expandedLeft = nil
-            panel.mascotShift = 0
-            state.mascotShift = 0
+            guard state.expanded, pendingCollapse == nil else { return }
+            // Fade the card out fully before the window shrinks around the mascot.
+            withAnimation(.easeIn(duration: 0.18)) { state.cardVisible = false }
+            pendingCollapse = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { return }
+                self.pendingCollapse = nil
+                panel.expandedLeft = nil
+                panel.mascotShift = 0
+                panel.isExpanded = false
+                self.state.mascotShift = 0
+                self.state.expanded = false
+            }
         }
-        panel.isExpanded = expanded
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { state.expanded = expanded }
-        if expanded { UsageStore.shared.refreshIfStale(maxAge: 120) }
     }
 
     /// Centers the card under the mascot when it fits; otherwise lines the card up

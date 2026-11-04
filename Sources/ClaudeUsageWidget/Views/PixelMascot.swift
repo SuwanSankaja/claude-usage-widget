@@ -31,19 +31,21 @@ enum MascotMood: Hashable {
         }
     }
 
-    /// Animation ticks per walking step. All divide `MascotRenderer.loopTicks / 2`.
-    var ticksPerStep: Int {
+    /// Multiplier for every animation period: higher is slower and calmer.
+    var tempo: Double {
         switch self {
-        case .sleeping: 8
-        case .calm: 4
-        case .busy: 3
-        case .stressed, .maxed: 2
+        case .sleeping: 1.6
+        case .calm: 1.0
+        case .busy: 0.75
+        case .stressed: 0.55
+        case .maxed: 0.5
         }
     }
 }
 
-/// The pixel critter. Frames are rendered once into a looping Core Animation
-/// keyframe animation, so playback runs in the render server, not in this process.
+/// The pixel critter, built from separate layers (body, arms, legs, eyes) that
+/// each get smooth, eased Core Animation loops. Playback runs in the render
+/// server at the display's frame rate, so it costs this process nothing.
 struct PixelMascot: NSViewRepresentable {
     var mood: MascotMood
     var lookingAround = false
@@ -57,14 +59,24 @@ struct PixelMascot: NSViewRepresentable {
 }
 
 final class MascotLayerView: NSView {
-    private var configuration: MascotRenderer.Key?
+    private struct Configuration: Equatable {
+        var mood: MascotMood
+        var lookingAround: Bool
+    }
+
+    /// One grid unit in points; the critter is 16 × 11.5 units.
+    private static let u: CGFloat = 4
+    private static let eyeColor = NSColor(white: 0.08, alpha: 1).cgColor
+
+    private let stage = CALayer()
+    private var configuration: Configuration?
     private var isPaused = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.contentsGravity = .resizeAspect
-        layer?.magnificationFilter = .nearest
+        stage.isGeometryFlipped = true // y grows downward, like the grid
+        layer?.addSublayer(stage)
         setAccessibilityLabel("Claude usage mascot")
     }
 
@@ -72,17 +84,179 @@ final class MascotLayerView: NSView {
 
     override var intrinsicContentSize: NSSize { MascotRenderer.pointSize }
 
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stage.frame = bounds
+        CATransaction.commit()
+    }
+
     func update(mood: MascotMood, lookingAround: Bool, paused: Bool) {
-        guard let layer else { return }
-        let key = MascotRenderer.Key(mood: mood, lookingAround: lookingAround)
-        if key != configuration {
-            configuration = key
-            let animation = MascotRenderer.animation(for: key, scale: window?.backingScaleFactor ?? 2)
-            layer.removeAllAnimations()
-            layer.contents = animation.values?.first
-            layer.add(animation, forKey: "loop")
+        let next = Configuration(mood: mood, lookingAround: lookingAround)
+        if next != configuration {
+            configuration = next
+            build(next)
         }
         setPaused(paused)
+    }
+
+    // MARK: - Building
+
+    private func build(_ config: Configuration) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        stage.sublayers?.forEach { $0.removeFromSuperlayer() }
+        stage.frame = bounds
+
+        let u = Self.u
+        let mood = config.mood
+        let t = mood.tempo
+        let sleeping = mood == .sleeping
+        let bodyColor = mood.color.cgColor
+
+        // Ground shadow: stays put, shrinks and fades as the critter floats up.
+        let shadow = CAShapeLayer()
+        shadow.frame = CGRect(x: 2.5 * u, y: 10.8 * u, width: 11 * u, height: 0.6 * u)
+        shadow.path = CGPath(ellipseIn: shadow.bounds, transform: nil)
+        shadow.fillColor = NSColor.black.withAlphaComponent(0.28).cgColor
+        stage.addSublayer(shadow)
+
+        // floater (vertical float) › critter (shiver) › parts
+        let floater = container(in: stage)
+        let critter = container(in: floater)
+
+        let legs = [3, 5, 10, 12].map { block(CGFloat($0), 8.5, 1, 2.3, bodyColor, in: critter) }
+        let leftArm = block(0, 5, 2, 2, bodyColor, in: critter)
+        let rightArm = block(14, 5, 2, 2, bodyColor, in: critter)
+        block(2, 1, 12, 8, bodyColor, in: critter)
+
+        // eyeLook (glancing) › eyeBlink (blinking) › two eyes
+        let eyeLook = container(in: critter)
+        let eyeBlink = CALayer()
+        let eyeHeight: CGFloat = sleeping ? 0.5 : (mood == .stressed || mood == .maxed ? 1.5 : 2)
+        let eyeTop: CGFloat = sleeping ? 4.25 : 5 - eyeHeight
+        eyeBlink.frame = CGRect(x: 4 * u, y: eyeTop * u, width: 8 * u, height: eyeHeight * u)
+        eyeLook.addSublayer(eyeBlink)
+        block(0, 0, 1, eyeHeight, Self.eyeColor, in: eyeBlink)
+        block(7, 0, 1, eyeHeight, Self.eyeColor, in: eyeBlink)
+
+        // Gentle float, with the shadow reacting to the height.
+        let floatPeriod = 2.6 * t
+        oscillate(floater, "transform.translation.y", from: 0, to: sleeping ? -1 : -2.5, period: floatPeriod)
+        oscillate(shadow, "transform.scale.x", from: 1, to: sleeping ? 0.92 : 0.78, period: floatPeriod)
+        oscillate(shadow, "opacity", from: 1, to: sleeping ? 0.85 : 0.55, period: floatPeriod)
+
+        if !sleeping {
+            // Arms sway out of step; legs paddle in alternating pairs.
+            let limbPeriod = 1.3 * t
+            oscillate(leftArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod)
+            oscillate(rightArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod, phase: 0.5)
+            for (index, leg) in legs.enumerated() {
+                oscillate(leg, "transform.translation.y", from: 0, to: -1.4, period: limbPeriod, phase: index % 2 == 0 ? 0 : 0.5)
+            }
+
+            // Quick, natural blink every few seconds.
+            loop(eyeBlink, "transform.scale.y", values: [1, 1, 0.1, 1], keyTimes: [0, 0.94, 0.965, 1], duration: 4.4)
+
+            if config.lookingAround {
+                oscillate(eyeLook, "transform.translation.x", from: -1.5, to: 1.5, period: 0.9)
+            } else {
+                // Now and then, glance left, then right.
+                loop(eyeLook, "transform.translation.x",
+                     values: [0, 0, -1.5, -1.5, 0, 0, 1.5, 1.5, 0, 0],
+                     keyTimes: [0, 0.30, 0.34, 0.46, 0.50, 0.62, 0.66, 0.78, 0.82, 1],
+                     duration: 9.5)
+            }
+        } else {
+            // Slow breathing while asleep, plus a drifting "z".
+            oscillate(critter, "transform.scale.y", from: 1, to: 0.97, period: floatPeriod, anchorBottom: true)
+            let z = container(in: stage)
+            z.frame = CGRect(x: 13.4 * u, y: 0.3 * u, width: 2 * u, height: 2 * u)
+            // 4 × 4 pixel "Z" with a real diagonal.
+            let gray = NSColor.secondaryLabelColor.cgColor
+            let c: CGFloat = 0.4
+            block(0, 0, 4 * c, c, gray, in: z)
+            block(2 * c, c, c, c, gray, in: z)
+            block(c, 2 * c, c, c, gray, in: z)
+            block(0, 3 * c, 4 * c, c, gray, in: z)
+            loop(z, "transform.translation.y", values: [3, -3], keyTimes: [0, 1], duration: 3.2, easing: .easeOut)
+            loop(z, "transform.translation.x", values: [0, 2], keyTimes: [0, 1], duration: 3.2, easing: .easeOut)
+            loop(z, "opacity", values: [0, 1, 1, 0], keyTimes: [0, 0.2, 0.6, 1], duration: 3.2)
+        }
+
+        if mood == .stressed || mood == .maxed {
+            // A sweat drop that slides down and fades.
+            let drop = block(13.25, 1.5, 0.6, 0.9, NSColor(red: 0.55, green: 0.80, blue: 1, alpha: 1).cgColor, in: critter)
+            drop.cornerRadius = 0.3 * u
+            loop(drop, "transform.translation.y", values: [0, 7, 7], keyTimes: [0, 0.6, 1], duration: 1.8, easing: .easeIn)
+            loop(drop, "opacity", values: [0, 1, 0, 0], keyTimes: [0, 0.1, 0.6, 1], duration: 1.8)
+        }
+
+        if mood == .maxed {
+            // A short nervous shiver every few seconds.
+            loop(critter, "transform.translation.x",
+                 values: [0, 0.8, -0.8, 0.8, -0.8, 0, 0],
+                 keyTimes: [0, 0.03, 0.06, 0.09, 0.12, 0.15, 1],
+                 duration: 3, easing: .linear)
+        }
+    }
+
+    @discardableResult
+    private func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: CGColor, in parent: CALayer) -> CALayer {
+        let u = Self.u
+        let layer = CALayer()
+        layer.frame = CGRect(x: x * u, y: y * u, width: w * u, height: h * u)
+        layer.backgroundColor = color
+        parent.addSublayer(layer)
+        return layer
+    }
+
+    private func container(in parent: CALayer) -> CALayer {
+        let layer = CALayer()
+        layer.frame = parent.bounds
+        parent.addSublayer(layer)
+        return layer
+    }
+
+    // MARK: - Animations
+
+    /// Eases back and forth between two values forever, like a sine wave.
+    private func oscillate(
+        _ layer: CALayer, _ keyPath: String, from: CGFloat, to: CGFloat,
+        period: CFTimeInterval, phase: Double = 0, anchorBottom: Bool = false
+    ) {
+        if anchorBottom {
+            let frame = layer.frame
+            layer.anchorPoint = CGPoint(x: 0.5, y: 1)
+            layer.frame = frame
+        }
+        let animation = CABasicAnimation(keyPath: keyPath)
+        animation.fromValue = from
+        animation.toValue = to
+        animation.duration = period / 2
+        animation.autoreverses = true
+        animation.repeatCount = .infinity
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.timeOffset = period * phase
+        animation.isRemovedOnCompletion = false
+        layer.add(animation, forKey: keyPath)
+    }
+
+    private func loop(
+        _ layer: CALayer, _ keyPath: String, values: [CGFloat], keyTimes: [Double],
+        duration: CFTimeInterval, easing: CAMediaTimingFunctionName = .easeInEaseOut
+    ) {
+        let animation = CAKeyframeAnimation(keyPath: keyPath)
+        animation.values = values
+        animation.keyTimes = keyTimes.map { NSNumber(value: $0) }
+        animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: easing), count: max(1, values.count - 1))
+        animation.duration = duration
+        animation.repeatCount = .infinity
+        animation.isRemovedOnCompletion = false
+        layer.add(animation, forKey: keyPath)
     }
 
     private func setPaused(_ paused: Bool) {
@@ -102,78 +276,11 @@ final class MascotLayerView: NSView {
     }
 }
 
+/// Still renders of the critter for icons and headers.
 enum MascotRenderer {
-    struct Key: Hashable {
-        var mood: MascotMood
-        var lookingAround: Bool
-    }
-
-    static let fps = 6.0
-    static let loopTicks = 96
     static let pointSize = NSSize(width: 64, height: 46)
-    private static let gridWidth: CGFloat = 16
-    @MainActor private static var cache: [Key: CAKeyframeAnimation] = [:]
 
-    @MainActor
-    static func animation(for key: Key, scale: CGFloat) -> CAKeyframeAnimation {
-        if let cached = cache[key] { return cached }
-
-        // Many ticks look identical, so render each distinct pose only once.
-        var images: [Pose: CGImage] = [:]
-        let values: [CGImage] = (0..<loopTicks).map { tick in
-            let pose = Pose(key: key, tick: tick)
-            if let image = images[pose] { return image }
-            let image = render(pose, scale: scale)
-            images[pose] = image
-            return image
-        }
-
-        let animation = CAKeyframeAnimation(keyPath: "contents")
-        animation.values = values
-        animation.keyTimes = (0...loopTicks).map { NSNumber(value: Double($0) / Double(loopTicks)) }
-        animation.calculationMode = .discrete
-        animation.duration = Double(loopTicks) / fps
-        animation.repeatCount = .infinity
-        animation.isRemovedOnCompletion = false
-        cache[key] = animation
-        return animation
-    }
-
-    /// Everything that changes between frames, in grid units.
-    private struct Pose: Hashable {
-        var mood: MascotMood
-        var phase: Int
-        var look: CGFloat
-        var eyesClosed: Bool
-        var dropStep: Int?
-        var zStep: Int?
-
-        init(key: Key, tick: Int) {
-            mood = key.mood
-            phase = (tick / mood.ticksPerStep) % 2
-            look = 0
-            if key.lookingAround {
-                look = (tick / 3) % 2 == 0 ? -0.5 : 0.5
-            } else if mood == .calm || mood == .busy {
-                switch tick {
-                case 48..<60: look = -0.5
-                case 66..<78: look = 0.5
-                default: break
-                }
-            }
-            eyesClosed = mood == .sleeping || tick % 48 == 20
-            dropStep = mood == .stressed || mood == .maxed ? tick % 8 : nil
-            zStep = mood == .sleeping ? tick % 16 : nil
-        }
-    }
-
-    /// A still, standing pose for icons and headers.
     static func stillImage(mood: MascotMood = .calm, scale: CGFloat = 2) -> NSImage {
-        let pose = Pose(key: Key(mood: mood, lookingAround: false), tick: 0)
-        return NSImage(cgImage: render(pose, scale: scale, groundShadow: false), size: pointSize)
-    }
-
-    private static func render(_ pose: Pose, scale: CGFloat, groundShadow: Bool = true) -> CGImage {
         let width = Int(pointSize.width * scale)
         let height = Int(pointSize.height * scale)
         let ctx = CGContext(
@@ -181,71 +288,23 @@ enum MascotRenderer {
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )!
-        let u = pointSize.width / gridWidth * scale
+        let u = pointSize.width / 16 * scale
         // Draw with y pointing down, like the grid.
         ctx.translateBy(x: 0, y: CGFloat(height))
         ctx.scaleBy(x: 1, y: -1)
 
-        let sleeping = pose.mood == .sleeping
-        let bob: CGFloat = pose.phase == 0 ? 0 : 0.5
-        let shake: CGFloat = pose.mood == .maxed && pose.phase == 0 ? 0.25 : 0
-        let top = 1 - bob
-        let ground: CGFloat = 11
-        let body = pose.mood.color.cgColor
-        let eye = NSColor(white: 0.08, alpha: 1).cgColor
-
         func fill(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: CGColor) {
             ctx.setFillColor(color)
-            ctx.fill(CGRect(x: (x + shake) * u, y: y * u, width: w * u, height: h * u))
+            ctx.fill(CGRect(x: x * u, y: y * u, width: w * u, height: h * u))
         }
+        let body = mood.color.cgColor
+        let eye = NSColor(white: 0.08, alpha: 1).cgColor
+        for x: CGFloat in [3, 5, 10, 12] { fill(x, 9, 1, 2, body) }
+        fill(2, 1, 12, 8, body)
+        fill(0, 5, 2, 2, body)
+        fill(14, 5, 2, 2, body)
+        for x: CGFloat in [4, 11] { fill(x, 3, 1, 2, eye) }
 
-        // Soft shadow on the ground, smaller while hopping up.
-        if groundShadow {
-            let shadowWidth: CGFloat = bob > 0 ? 11 : 12
-            ctx.setFillColor(NSColor.black.withAlphaComponent(0.22).cgColor)
-            ctx.fillEllipse(in: CGRect(x: (8 - shadowWidth / 2) * u, y: (ground - 0.1) * u, width: shadowWidth * u, height: 0.6 * u))
-        }
-
-        // Legs: alternate pairs lift while walking.
-        for (index, x) in [3, 5, 10, 12].enumerated() {
-            let lifted: CGFloat = !sleeping && index % 2 == pose.phase ? 0.5 : 0
-            fill(CGFloat(x), top + 8, 1, ground - (top + 8) - lifted, body)
-        }
-
-        // Body and arms, waving in opposite directions.
-        fill(2, top, 12, 8, body)
-        let wave: CGFloat = sleeping ? 0 : (pose.phase == 0 ? 0 : 0.5)
-        fill(0, top + 4 - wave, 2, 2, body)
-        fill(14, top + 4 - (0.5 - wave), 2, 2, body)
-
-        // Eyes.
-        for x: CGFloat in [4, 11] {
-            if pose.eyesClosed {
-                fill(x + pose.look, top + 3, 1, 0.5, eye)
-            } else if pose.mood == .maxed || pose.mood == .stressed {
-                fill(x + pose.look, top + 2.5, 1, 1.5, eye)
-            } else {
-                fill(x + pose.look, top + 2, 1, 2, eye)
-            }
-        }
-
-        // Sweat drop when the limit is close.
-        if let step = pose.dropStep {
-            let drop = CGFloat(step) * 0.25
-            fill(13.25, top + 0.5 + drop, 0.5, 0.75,
-                 NSColor(red: 0.55, green: 0.80, blue: 1.0, alpha: 1 - drop / 2.5).cgColor)
-        }
-
-        // Floating pixel "z" while signed out.
-        if let step = pose.zStep {
-            let rise = CGFloat(step) / 16
-            let color = NSColor.gray.withAlphaComponent(1 - rise).cgColor
-            let y = 0.4 - rise * 0.8
-            fill(13.5, y, 1.5, 0.5, color)
-            fill(14.25, y + 0.5, 0.5, 0.5, color)
-            fill(13.5, y + 1, 1.5, 0.5, color)
-        }
-
-        return ctx.makeImage()!
+        return NSImage(cgImage: ctx.makeImage()!, size: pointSize)
     }
 }

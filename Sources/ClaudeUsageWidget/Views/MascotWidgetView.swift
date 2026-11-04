@@ -21,7 +21,7 @@ struct MascotWidgetView: View {
                     paused: !animate || state.animationPaused
                 )
                 .frame(width: MascotRenderer.pointSize.width, height: MascotRenderer.pointSize.height)
-                .scaleEffect(state.expanded ? 1.06 : 1)
+                .scaleEffect(state.cardVisible ? 1.06 : 1, anchor: .bottom)
 
                 UsagePill(pinned: state.pinned)
             }
@@ -30,9 +30,13 @@ struct MascotWidgetView: View {
             .help(state.pinned ? "Click to collapse" : "Click to keep open")
             .offset(x: state.mascotShift)
 
+            // Stays in the layout while it fades, so the window only resizes when it's invisible.
             if state.expanded {
                 ExpandedCard(state: state)
-                    .transition(.scale(scale: 0.92, anchor: .top).combined(with: .opacity))
+                    .opacity(state.cardVisible ? 1 : 0)
+                    .scaleEffect(state.cardVisible ? 1 : 0.94, anchor: .top)
+                    .offset(y: state.cardVisible ? 0 : -6)
+                    .allowsHitTesting(state.cardVisible)
             }
         }
         .padding(Self.outerPadding)
