@@ -67,20 +67,37 @@ final class DesktopWidgetController {
 
     private func setExpanded(_ expanded: Bool) {
         guard state.expanded != expanded, let panel else { return }
+        if expanded {
+            let layout = expandedLayout(for: panel)
+            panel.expandedLeft = layout.left
+            panel.mascotShift = layout.shift
+            state.mascotShift = layout.shift
+        } else {
+            panel.expandedLeft = nil
+            panel.mascotShift = 0
+            state.mascotShift = 0
+        }
         panel.isExpanded = expanded
-        state.mascotShift = expanded ? shiftForExpandedCard(in: panel) : 0
         withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { state.expanded = expanded }
         if expanded { UsageStore.shared.refreshIfStale(maxAge: 120) }
     }
 
-    /// How far the expanded window will be pushed sideways to stay on screen,
-    /// so the mascot can be offset back to where it was.
-    private func shiftForExpandedCard(in panel: WidgetPanel) -> CGFloat {
-        guard let visible = (panel.screen ?? NSScreen.main)?.visibleFrame else { return 0 }
+    /// Centers the card under the mascot when it fits; otherwise lines the card up
+    /// with the mascot's outer edge, like a dropdown anchored to its button.
+    /// The mascot itself never moves.
+    private func expandedLayout(for panel: WidgetPanel) -> (left: CGFloat, shift: CGFloat) {
         let anchorX = panel.frame.midX
+        let collapsedHalf = panel.frame.width / 2
         let width = MascotWidgetView.expandedWidth
-        let left = min(max(anchorX - width / 2, visible.minX), visible.maxX - width)
-        return anchorX - (left + width / 2)
+        var left = anchorX - width / 2
+        if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
+            if left + width > visible.maxX {
+                left = anchorX + collapsedHalf - width   // right edges line up
+            } else if left < visible.minX {
+                left = anchorX - collapsedHalf           // left edges line up
+            }
+        }
+        return (left, anchorX - (left + width / 2))
     }
 
     // MARK: - Panel
@@ -161,6 +178,10 @@ final class WidgetPanel: NSPanel {
     var isExpanded = false
     var keepsTopCenter = false
     var restingTopCenter: NSPoint?
+    /// Left edge chosen for the expanded card, so it lines up with the mascot.
+    var expandedLeft: CGFloat?
+    /// The mascot's horizontal offset from the window's center while expanded.
+    var mascotShift: CGFloat = 0
     var onDragEnded: ((NSPoint) -> Void)?
     private var mouseDown: NSEvent?
 
@@ -177,7 +198,8 @@ final class WidgetPanel: NSPanel {
                 if hypot(dx, dy) > 3 {
                     mouseDown = nil
                     performDrag(with: down)
-                    let topCenter = NSPoint(x: frame.midX, y: frame.maxY)
+                    if isExpanded { expandedLeft = frame.minX }
+                    let topCenter = NSPoint(x: frame.midX + mascotShift, y: frame.maxY)
                     restingTopCenter = topCenter
                     onDragEnded?(topCenter)
                     return
@@ -204,6 +226,7 @@ final class WidgetPanel: NSPanel {
         let anchor = (isExpanded ? nil : restingTopCenter) ?? NSPoint(x: frame.midX, y: frame.maxY)
         var rect = frameRect
         rect.origin = NSPoint(x: anchor.x - rect.width / 2, y: anchor.y - rect.height)
+        if isExpanded, let expandedLeft { rect.origin.x = expandedLeft }
         if let visible = (screen ?? NSScreen.main)?.visibleFrame {
             rect.origin.x = min(max(rect.minX, visible.minX), visible.maxX - rect.width)
             rect.origin.y = min(rect.minY, visible.maxY - rect.height)

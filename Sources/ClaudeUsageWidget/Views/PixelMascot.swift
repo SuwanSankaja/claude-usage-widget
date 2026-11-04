@@ -24,10 +24,10 @@ enum MascotMood: Hashable {
 
     var color: NSColor {
         switch self {
-        case .sleeping: NSColor(red: 0.62, green: 0.50, blue: 0.46, alpha: 1)
-        case .calm, .busy: NSColor(red: 0.812, green: 0.431, blue: 0.314, alpha: 1)
-        case .stressed: NSColor(red: 0.86, green: 0.36, blue: 0.27, alpha: 1)
-        case .maxed: NSColor(red: 0.84, green: 0.24, blue: 0.22, alpha: 1)
+        case .sleeping: NSColor(red: 0.66, green: 0.29, blue: 0.21, alpha: 1)
+        case .calm, .busy: NSColor(red: 0.85, green: 0.34, blue: 0.22, alpha: 1)
+        case .stressed: NSColor(red: 0.88, green: 0.24, blue: 0.17, alpha: 1)
+        case .maxed: NSColor(red: 0.80, green: 0.14, blue: 0.12, alpha: 1)
         }
     }
 
