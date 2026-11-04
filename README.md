@@ -6,7 +6,7 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
 
 ## Features
 
-- **Menu bar meter**: two mini bars (session / week) plus the session % next to them.
+- **Menu bar icon**: the pixel critter plus your current session %.
 - **Popover card**: plan badge, animated progress bars, reset times, and a "Heads up" pace warning when you're on track to run out before the reset.
 - **Desktop mascot**: a little pixel critter that's always on screen and walks in place, blinks and looks around. Below it, a pill shows your session %.
   - **Hover** to expand the full usage card. **Click** to pin it open, and click again to collapse.

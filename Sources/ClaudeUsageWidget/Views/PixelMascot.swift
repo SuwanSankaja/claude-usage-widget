@@ -167,7 +167,13 @@ enum MascotRenderer {
         }
     }
 
-    private static func render(_ pose: Pose, scale: CGFloat) -> CGImage {
+    /// A still, standing pose for icons and headers.
+    static func stillImage(mood: MascotMood = .calm, scale: CGFloat = 2) -> NSImage {
+        let pose = Pose(key: Key(mood: mood, lookingAround: false), tick: 0)
+        return NSImage(cgImage: render(pose, scale: scale, groundShadow: false), size: pointSize)
+    }
+
+    private static func render(_ pose: Pose, scale: CGFloat, groundShadow: Bool = true) -> CGImage {
         let width = Int(pointSize.width * scale)
         let height = Int(pointSize.height * scale)
         let ctx = CGContext(
@@ -194,9 +200,11 @@ enum MascotRenderer {
         }
 
         // Soft shadow on the ground, smaller while hopping up.
-        let shadowWidth: CGFloat = bob > 0 ? 11 : 12
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.22).cgColor)
-        ctx.fillEllipse(in: CGRect(x: (8 - shadowWidth / 2) * u, y: (ground - 0.1) * u, width: shadowWidth * u, height: 0.6 * u))
+        if groundShadow {
+            let shadowWidth: CGFloat = bob > 0 ? 11 : 12
+            ctx.setFillColor(NSColor.black.withAlphaComponent(0.22).cgColor)
+            ctx.fillEllipse(in: CGRect(x: (8 - shadowWidth / 2) * u, y: (ground - 0.1) * u, width: shadowWidth * u, height: 0.6 * u))
+        }
 
         // Legs: alternate pairs lift while walking.
         for (index, x) in [3, 5, 10, 12].enumerated() {

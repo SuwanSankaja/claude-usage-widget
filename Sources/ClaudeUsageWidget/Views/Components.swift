@@ -127,23 +127,27 @@ struct SkeletonRows: View {
 
 // MARK: - Header bits
 
+/// The pixel critter on a dark tile, matching the app icon.
 struct ClaudeMark: View {
     var size: CGFloat = 22
+    @MainActor private static let critter = MascotRenderer.stillImage(scale: 4)
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        shape
             .fill(LinearGradient(
-                colors: [Theme.claude.opacity(0.95), Color(red: 0.76, green: 0.37, blue: 0.25)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
+                colors: [Color(white: 0.19), Color(white: 0.09)],
+                startPoint: .top, endPoint: .bottom
             ))
-            .frame(width: size, height: size)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.10)))
             .overlay(
-                Image(systemName: "chart.bar.fill")
-                    .font(.system(size: size * 0.5, weight: .bold))
-                    .foregroundStyle(.white)
-                    .rotationEffect(.degrees(90))
-                    .scaleEffect(x: -1)
+                Image(nsImage: Self.critter)
+                    .resizable()
+                    .interpolation(.none)
+                    .aspectRatio(contentMode: .fit)
+                    .padding(size * 0.12)
             )
+            .frame(width: size, height: size)
     }
 }
 
@@ -232,34 +236,25 @@ struct MenuBarLabel: View {
     let showPercent: Bool
 
     var body: some View {
-        Image(nsImage: MenuBarIcon.make(
-            session: snapshot?.session?.utilization ?? 0,
-            weekly: snapshot?.weekly?.utilization ?? 0,
-            dimmed: snapshot == nil
-        ))
+        Image(nsImage: MenuBarIcon.make(dimmed: snapshot == nil))
         if showPercent, let session = snapshot?.session {
             Text(UsageFormat.percentLabel(session.utilization, remaining: false))
         }
     }
 }
 
-/// Two tiny bars (session on top, week below) drawn as a template image.
+/// The pixel critter as a template image, with its eyes cut out.
 enum MenuBarIcon {
-    static func make(session: Double, weekly: Double, dimmed: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 14), flipped: false) { _ in
-            func bar(y: CGFloat, percent: Double) {
-                let rect = NSRect(x: 1, y: y, width: 16, height: 4)
-                NSColor.black.withAlphaComponent(0.3).setFill()
-                NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
-                let fraction = min(max(percent, 0), 100) / 100
-                guard fraction > 0 else { return }
-                var fill = rect
-                fill.size.width = max(4, rect.width * fraction)
-                NSColor.black.withAlphaComponent(dimmed ? 0.5 : 1).setFill()
-                NSBezierPath(roundedRect: fill, xRadius: 2, yRadius: 2).fill()
+    static func make(dimmed: Bool) -> NSImage {
+        let u: CGFloat = 18.0 / 16 // 16 × 10 grid, 18 pt wide
+        let image = NSImage(size: NSSize(width: 18, height: 10 * u + 1), flipped: true) { _ in
+            func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+                NSRect(x: x * u, y: y * u + 0.5, width: w * u, height: h * u)
             }
-            bar(y: 8, percent: session)
-            bar(y: 2, percent: weekly)
+            NSColor.black.withAlphaComponent(dimmed ? 0.5 : 1).setFill()
+            for part in [rect(2, 0, 12, 8), rect(0, 4, 2, 2), rect(14, 4, 2, 2)] { part.fill() }
+            for x: CGFloat in [3, 5, 10, 12] { rect(x, 8, 1, 2).fill() }
+            for x: CGFloat in [4, 11] { rect(x, 2, 1, 2).fill(using: .clear) }
             return true
         }
         image.isTemplate = true
