@@ -43,18 +43,13 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 
 ## Usage
 
-1. Hover the mascot, or click the menu bar icon, then click **Sign in with \<your default browser\>**.
-2. The app lists every Claude account signed in across your browser profiles, with its email, plan and profile. Pick one.
-   - **Use a different account…** opens claude.ai in your browser, with your saved Google and Apple accounts. Log out there and sign in with another account. The app picks up the new login automatically.
-   - If no browser profile is signed in yet, claude.ai opens straight away so you can sign in.
-   - A browser login is **shared** with that browser profile, so logging out of Claude there signs the app out too. If you then sign back in to the same account in the browser, the app reconnects on its own. For a login that's independent of your browser, use **Use a private sign-in window**, or a separate browser profile.
-   - macOS asks once to let Claude Usage read the browser's cookie key from the Keychain. Choose **Always Allow**.
-   - If macOS blocks access to the browser's data, turn on **Claude Usage** under System Settings → Privacy & Security → **Full Disk Access**. The sign-in screen has a button that opens it.
-   - Only the claude.ai `sessionKey` and `lastActiveOrg` cookies are read. Supported browsers: Brave, Chrome, Edge, Arc, Vivaldi, Opera, Chromium and Firefox.
+1. Hover the mascot, or open **Settings**, and click **Sign in to Claude**.
+2. claude.ai's sign-in opens in Claude Usage's own window. Sign in with Google, Apple or **Continue with email**, which sends a code to your inbox. The window closes by itself.
+   - This login belongs to Claude Usage alone. Logging in or out of Claude in your browser never affects it. It lasts until you click **Sign Out** in Claude Usage.
+   - The window remembers your Google and Apple sign-ins for next time. Signing out of Claude Usage clears only its claude.ai login.
 3. Alternatives:
-   - **Use a private sign-in window**: claude.ai's login in a separate window with its own empty cookie store.
-   - **Use a session key**: paste a `sessionKey` cookie copied from your browser's DevTools.
-3. The mascot appears in the top-right corner. Hover it for your usage, and drag it wherever you like. You can hide or show it with the ⧉ button in the menu bar popover.
+   - **Use your browser's login** (Brave, Chrome, Edge, Arc, Vivaldi, Opera, Chromium, Firefox). The app lists the Claude accounts signed in across your browser profiles. This login is **shared** with the browser, so logging out of Claude there signs the app out too. The app reconnects if you sign back in to the same account. It needs a one-time Keychain **Always Allow**, and may need **Full Disk Access**.
+   - **Use a session key**: paste a `sessionKey` cookie, from the menu bar popover.
 
 ## How it works
 

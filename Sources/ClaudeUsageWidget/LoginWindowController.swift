@@ -1,8 +1,11 @@
 import AppKit
 import WebKit
 
-/// Shows claude.ai's own login page in a throwaway web view and captures the
-/// session cookie once the user is signed in. The web view is released right after.
+/// Shows claude.ai's own login page in the app's own browser window and captures the
+/// session cookie once the user is signed in. This gives the app its own login,
+/// independent of the user's browser: logging out there doesn't affect it.
+/// The window's storage persists (so Google remembers accounts for next time),
+/// but the claude.ai login itself is cleared when the user signs out in the app.
 @MainActor
 final class LoginWindowController: NSObject, NSWindowDelegate, WKHTTPCookieStoreObserver, WKUIDelegate {
     static let shared = LoginWindowController()
@@ -10,6 +13,20 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKHTTPCookieStore
     private var window: NSWindow?
     private var webView: WKWebView?
     private var dataStore: WKWebsiteDataStore?
+
+    /// The app's own, persistent website storage, separate from Safari and other browsers.
+    private static let storeID = UUID(uuidString: "6E0B7A52-3C1D-4F7E-9A2B-1C5D8E9F0A31")!
+    private static var persistentStore: WKWebsiteDataStore { WKWebsiteDataStore(forIdentifier: storeID) }
+
+    /// Clears claude.ai's cookies and storage from the sign-in window (keeping the
+    /// Google/Apple sign-ins), so the next sign-in starts at claude.ai's login page.
+    func forgetClaudeLogin() {
+        let store = Self.persistentStore
+        store.fetchDataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()) { records in
+            let claude = records.filter { $0.displayName.contains("claude.ai") }
+            store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: claude) {}
+        }
+    }
     /// "Continue with Google/Apple" sign in through a popup that must stay linked
     /// to the login page (window.opener), so it gets a real child window here.
     private var popups: [(window: NSWindow, webView: WKWebView)] = []
@@ -21,7 +38,7 @@ final class LoginWindowController: NSObject, NSWindowDelegate, WKHTTPCookieStore
             return
         }
 
-        let store = WKWebsiteDataStore.nonPersistent()
+        let store = Self.persistentStore
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store
         config.preferences.javaScriptCanOpenWindowsAutomatically = true

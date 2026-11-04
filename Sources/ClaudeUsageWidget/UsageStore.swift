@@ -70,6 +70,7 @@ final class UsageStore: ObservableObject {
 
     func signOut(reason: String? = nil) {
         Keychain.delete()
+        LoginWindowController.shared.forgetClaudeLogin()
         UserDefaults.standard.removeObject(forKey: Self.browserAccountKey)
         UserDefaults.standard.removeObject(forKey: Self.cacheKey)
         cookieHeader = nil

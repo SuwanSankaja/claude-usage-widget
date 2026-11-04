@@ -21,7 +21,7 @@ struct SignInOptions: View {
                         AccountRow(account: account) { flow.choose(account) }
                     }
                 }
-                Text("The app shares this login with \(name), so logging out of Claude there signs the app out too. For a separate login, use a private sign-in window.")
+                Text("These logins are shared with \(name): logging out of Claude there signs the app out too. To keep the app signed in on its own, use its own sign-in window.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -46,15 +46,18 @@ struct SignInOptions: View {
                     PrimaryButton(title: "Restart") { flow.relaunchAndRetry() }
                 }
                 privateWindowLink
-            } else if let browser, browser.canImportSession {
-                PrimaryButton(title: "Sign in with \(browser.name)") { flow.start() }
-                Text("Lists the Claude accounts signed in to \(browser.name) so you can pick one. macOS will ask once to let Claude Usage read \(browser.name)'s cookies. Choose **Always Allow**.")
+            } else {
+                PrimaryButton(title: "Sign in to Claude") { LoginWindowController.shared.show() }
+                Text("Opens Claude's sign-in in its own window. Claude Usage keeps this login until you sign out here, whatever you do in your browser. Tip: **Continue with email** sends a sign-in code to your inbox.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                privateWindowLink
-            } else {
-                PrimaryButton(title: "Sign in to Claude") { LoginWindowController.shared.show() }
+                if let browser, browser.canImportSession {
+                    Button("Or use your \(browser.name) login (shared with \(browser.name))") { flow.start() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.claude)
+                }
             }
 
             if case .failed(let message) = flow.phase {
@@ -67,7 +70,7 @@ struct SignInOptions: View {
     }
 
     private var privateWindowLink: some View {
-        Button("Use a private sign-in window instead") {
+        Button("Use Claude Usage's own sign-in window instead") {
             flow.cancel()
             LoginWindowController.shared.show()
         }
