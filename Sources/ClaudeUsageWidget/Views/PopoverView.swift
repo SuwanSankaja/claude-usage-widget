@@ -2,18 +2,13 @@ import SwiftUI
 
 struct PopoverView: View {
     @EnvironmentObject private var store: UsageStore
-    @State private var showingSettings = false
 
     var body: some View {
         Group {
             if !store.isSignedIn {
                 SignInView()
-            } else if showingSettings {
-                SettingsView { withAnimation(.snappy) { showingSettings = false } }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
                 main
-                    .transition(.move(edge: .leading).combined(with: .opacity))
             }
         }
         .frame(width: 340)
@@ -62,7 +57,7 @@ struct PopoverView: View {
             Spacer()
             DesktopWidgetToggle()
             IconButton(systemName: "gearshape", size: 24, help: "Settings") {
-                withAnimation(.snappy) { showingSettings = true }
+                SettingsWindowController.shared.show()
             }
             IconButton(systemName: "power", size: 24, help: "Quit") {
                 NSApp.terminate(nil)

@@ -26,7 +26,7 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
   - Pauses while the Mac sleeps.
   - Refreshes automatically right after your session resets.
   - The login web view is freed as soon as you're signed in.
-- Launch at login, configurable refresh interval (1–30 min), light and dark mode.
+- **Settings window**: account and **Sign Out**, refresh interval (1–30 min), menu bar %, mascot options, launch at login. Open it from the gear in the menu bar popover, the mascot's right-click menu, or ⌘, while it's frontmost. While it's open, the app shows a Dock icon and its menus in the top-left menu bar; otherwise it stays in the background.
 
 ## Install
 

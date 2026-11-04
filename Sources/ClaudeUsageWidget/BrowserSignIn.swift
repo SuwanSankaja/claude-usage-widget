@@ -74,10 +74,13 @@ final class BrowserSignIn: ObservableObject {
         }
     }
 
-    /// Returns the browser's session only if claude.ai still accepts it.
+    /// Opens Full Disk Access and reveals this app in Finder, so it can be dragged into the list.
     func openPrivacySettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
+
+    /// Returns the browser's session only if claude.ai still accepts it.
 
     private func validSession(_ reader: BrowserSessionReader, key: Data?, rejected: inout Set<String>) async throws -> String? {
         guard let header = try await Task.detached(operation: { try reader.sessionCookieHeader(key: key) }).value,

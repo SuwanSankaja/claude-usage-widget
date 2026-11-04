@@ -20,13 +20,12 @@ struct SignInOptions: View {
                         .foregroundStyle(.secondary)
                 }
             } else if case .needsPermission(let name) = flow.phase {
-                Text("macOS is blocking access to \(name)'s data. In **Privacy & Security → Full Disk Access**, turn on **Claude Usage**, then try again.")
+                Text("macOS is blocking access to \(name)'s data. Add **Claude Usage** to **Full Disk Access**: drag it from the Finder window into the list (or click **+**), turn it on, then try again.")
                     .font(.system(size: 11.5))
                     .fixedSize(horizontal: false, vertical: true)
                 PrimaryButton(title: "Open Privacy Settings") { flow.openPrivacySettings() }
-                HStack {
+                VStack(alignment: .leading, spacing: 6) {
                     Button("Try again") { flow.start() }
-                    Spacer()
                     Button("Use a private sign-in window instead") {
                         flow.cancel()
                         LoginWindowController.shared.show()

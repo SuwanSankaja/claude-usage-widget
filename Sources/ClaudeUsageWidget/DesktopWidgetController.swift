@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @MainActor
@@ -22,6 +23,7 @@ final class DesktopWidgetController {
     let state = WidgetState()
     private var panel: WidgetPanel?
     private var hoverRelay: HoverRelay?
+    private var contentChanges: AnyCancellable?
     private var pendingHover: Task<Void, Never>?
     private var pendingCollapse: Task<Void, Never>?
     private var screensAsleep = false
@@ -142,6 +144,13 @@ final class DesktopWidgetController {
         ))
         hoverRelay = relay
 
+        // Safety net: if the card's content changes while it's open and AppKit
+        // misses the size change, resize the window to fit after the update lands.
+        contentChanges = UsageStore.shared.objectWillChange
+            .merge(with: BrowserSignIn.shared.objectWillChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.fitWindowToContent() }
+
         let panel = WidgetPanel(
             contentRect: NSRect(x: 0, y: 0, width: 90, height: 90),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -186,6 +195,16 @@ final class DesktopWidgetController {
             }
         }
         return panel
+    }
+
+    private func fitWindowToContent() {
+        guard let panel, let view = panel.contentViewController?.view else { return }
+        view.layoutSubtreeIfNeeded()
+        let fitting = view.fittingSize
+        let current = panel.contentRect(forFrameRect: panel.frame).size
+        if abs(fitting.width - current.width) > 0.5 || abs(fitting.height - current.height) > 0.5 {
+            panel.setContentSize(fitting)
+        }
     }
 
     private func updatePaused() {

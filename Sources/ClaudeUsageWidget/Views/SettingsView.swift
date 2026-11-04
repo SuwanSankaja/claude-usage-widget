@@ -1,9 +1,9 @@
 import ServiceManagement
 import SwiftUI
 
+/// Contents of the Settings window (see `SettingsWindowController`).
 struct SettingsView: View {
     @EnvironmentObject private var store: UsageStore
-    let done: () -> Void
 
     @AppStorage(Prefs.refreshMinutes) private var refreshMinutes = 5
     @AppStorage(Prefs.showPercentInMenuBar) private var showPercent = true
@@ -13,17 +13,29 @@ struct SettingsView: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                IconButton(systemName: "chevron.left", size: 24, help: "Back", action: done)
-                Text("Settings")
-                    .font(.system(size: 15, weight: .semibold))
-                Spacer()
+        VStack(alignment: .leading, spacing: 18) {
+            section("Account") {
+                if store.isSignedIn {
+                    HStack(spacing: 10) {
+                        ClaudeMark(size: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Signed in to Claude")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(store.snapshot.map { "\($0.planName) plan" } ?? "Loading plan…")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Sign Out", role: .destructive) { store.signOut() }
+                    }
+                } else {
+                    SignInOptions()
+                }
             }
 
             section("Refresh every") {
                 Picker("", selection: $refreshMinutes) {
-                    ForEach(Prefs.refreshChoices, id: \.self) { Text("\($0)m").tag($0) }
+                    ForEach(Prefs.refreshChoices, id: \.self) { Text("\($0) min").tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -53,31 +65,31 @@ struct SettingsView: View {
                     }
             }
 
-            Divider()
-
             HStack {
-                if let plan = store.snapshot?.planName {
-                    Text("Signed in · \(plan) plan")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
+                Text("Claude Usage \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
                 Spacer()
-                Button("Sign out", role: .destructive) { store.signOut() }
-                    .controlSize(.small)
+                Button("Quit Claude Usage") { NSApp.terminate(nil) }
             }
         }
         .toggleStyle(.switch)
-        .controlSize(.small)
-        .padding(18)
+        .padding(22)
+        .frame(width: 380)
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(.secondary)
-            content()
-                .font(.system(size: 12.5))
+            VStack(alignment: .leading, spacing: 8) {
+                content()
+            }
+            .font(.system(size: 13))
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
         }
     }
 }

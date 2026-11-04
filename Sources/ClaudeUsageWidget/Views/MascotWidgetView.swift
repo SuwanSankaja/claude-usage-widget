@@ -48,6 +48,7 @@ struct MascotWidgetView: View {
             Toggle("Keep above other windows", isOn: $floatsOnTop)
             Toggle("Animate", isOn: $animate)
             Divider()
+            Button("Settings…") { SettingsWindowController.shared.show() }
             Button("Hide mascot") { enabled = false }
             Button("Quit Claude Usage") { NSApp.terminate(nil) }
         }
