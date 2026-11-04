@@ -1,6 +1,7 @@
 import AppKit
 import CommonCrypto
 import Foundation
+import LocalAuthentication
 import Security
 import SQLite3
 
@@ -65,14 +66,20 @@ struct BrowserSessionReader: Sendable {
 
     /// For Chromium browsers this reads "<Browser> Safe Storage" from the Keychain,
     /// which makes macOS ask the user for permission. Call it off the main thread.
-    func encryptionKey() throws -> Data? {
+    /// With `allowUI: false` it fails instead of prompting (for background use).
+    func encryptionKey(allowUI: Bool = true) throws -> Data? {
         guard case .chromium(_, let service) = browser.engine else { return nil }
-        let query: [String: Any] = [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+        if !allowUI {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+        }
         var result: AnyObject?
         switch SecItemCopyMatching(query as CFDictionary, &result) {
         case errSecSuccess:

@@ -21,6 +21,10 @@ struct SignInOptions: View {
                         AccountRow(account: account) { flow.choose(account) }
                     }
                 }
+                Text("The app shares this login with \(name), so logging out of Claude there signs the app out too. For a separate login, use a private sign-in window.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Use a different account…") { flow.useDifferentAccount() }
                     .buttonStyle(.plain)
                     .font(.system(size: 11.5, weight: .medium))

@@ -52,7 +52,14 @@ final class UsageStore: ObservableObject {
 
     // MARK: - Session
 
-    func signIn(cookieHeader: String) {
+    /// Set when the login was taken from the user's browser: the account's label,
+    /// used to reconnect after the user logs out and back in there.
+    private static let browserAccountKey = "signedInBrowserAccount"
+
+    private var browserAccount: String? { UserDefaults.standard.string(forKey: Self.browserAccountKey) }
+
+    func signIn(cookieHeader: String, browserAccount: String? = nil) {
+        UserDefaults.standard.set(browserAccount, forKey: Self.browserAccountKey)
         Keychain.save(cookieHeader)
         self.cookieHeader = cookieHeader
         organization = nil
@@ -63,6 +70,7 @@ final class UsageStore: ObservableObject {
 
     func signOut(reason: String? = nil) {
         Keychain.delete()
+        UserDefaults.standard.removeObject(forKey: Self.browserAccountKey)
         UserDefaults.standard.removeObject(forKey: Self.cacheKey)
         cookieHeader = nil
         organization = nil
@@ -88,15 +96,34 @@ final class UsageStore: ObservableObject {
                 scheduleNextRefresh()
             }
             do {
-                let next = try await load(cookie: cookie)
-                guard cookieHeader == cookie else { return } // signed out mid-flight
+                var active = cookie
+                let next: UsageSnapshot
+                do {
+                    next = try await load(cookie: cookie)
+                } catch ClaudeAPIError.sessionExpired {
+                    // A browser login ends when the user logs out in the browser.
+                    // If they're signed back in to the same account there, carry on.
+                    guard let account = browserAccount,
+                          let fresh = await BrowserSignIn.shared.freshSession(for: account),
+                          fresh != cookie, cookieHeader == cookie
+                    else { throw ClaudeAPIError.sessionExpired }
+                    Keychain.save(fresh)
+                    cookieHeader = fresh
+                    organization = nil
+                    active = fresh
+                    next = try await load(cookie: fresh)
+                }
+                guard cookieHeader == active else { return } // signed out mid-flight
                 withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) { snapshot = next }
                 status = .ok
                 if let data = try? JSONEncoder().encode(next) {
                     UserDefaults.standard.set(data, forKey: Self.cacheKey)
                 }
             } catch ClaudeAPIError.sessionExpired {
-                signOut(reason: ClaudeAPIError.sessionExpired.errorDescription)
+                let reason = browserAccount != nil
+                    ? "You were signed out of Claude in \(Browser.systemDefault()?.name ?? "your browser"). Sign in again to continue."
+                    : ClaudeAPIError.sessionExpired.errorDescription
+                signOut(reason: reason)
             } catch {
                 status = .error(error.localizedDescription)
             }
