@@ -177,6 +177,9 @@ final class DesktopWidgetController {
         panel.setFrame(panel.frame, display: false, forceReposition: true)
 
         let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak panel] _ in
+            MainActor.assumeIsolated { panel?.windowMoved() }
+        }
         center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: panel, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePaused() }
         }
@@ -226,6 +229,17 @@ final class WidgetPanel: NSPanel {
     var mascotShift: CGFloat = 0
     var onDragEnded: ((NSPoint) -> Void)?
     private var mouseDown: NSEvent?
+    /// True while we move the window ourselves, so that isn't mistaken for a user drag.
+    private var isRepositioning = false
+
+    /// Called on every window move. Moves made by the user become the mascot's new home.
+    func windowMoved() {
+        guard keepsTopCenter, !isRepositioning else { return }
+        if isExpanded { expandedLeft = frame.minX }
+        let topCenter = NSPoint(x: frame.midX + mascotShift, y: frame.maxY)
+        restingTopCenter = topCenter
+        onDragEnded?(topCenter)
+    }
 
     override var canBecomeKey: Bool { true }
 
@@ -239,11 +253,9 @@ final class WidgetPanel: NSPanel {
                 let dy = event.locationInWindow.y - down.locationInWindow.y
                 if hypot(dx, dy) > 3 {
                     mouseDown = nil
+                    // Hands the drag to the window server and returns right away; the new
+                    // position is picked up in `windowMoved()` once the window actually moves.
                     performDrag(with: down)
-                    if isExpanded { expandedLeft = frame.minX }
-                    let topCenter = NSPoint(x: frame.midX + mascotShift, y: frame.maxY)
-                    restingTopCenter = topCenter
-                    onDragEnded?(topCenter)
                     return
                 }
             }
@@ -274,7 +286,9 @@ final class WidgetPanel: NSPanel {
             rect.origin.y = min(rect.minY, visible.maxY - rect.height)
             rect.origin.y = max(rect.minY, visible.minY)
         }
+        isRepositioning = true
         super.setFrame(rect, display: flag)
+        isRepositioning = false
     }
 }
 
