@@ -7,13 +7,12 @@ final class WidgetState: ObservableObject {
     @Published var expanded = false
     /// The card is shown. It fades in after the window grows and out before it shrinks.
     @Published var cardVisible = false
-    @Published var pinned = false
     @Published var animationPaused = false
     /// Horizontal offset that keeps the mascot in place when the card is nudged on screen.
     @Published var mascotShift: CGFloat = 0
 }
 
-/// Owns the floating mascot panel: placement, hover/click expansion and pausing
+/// Owns the floating mascot panel: placement, click-to-expand and pausing
 /// the animation whenever nobody can see it.
 @MainActor
 final class DesktopWidgetController {
@@ -21,9 +20,7 @@ final class DesktopWidgetController {
 
     let state = WidgetState()
     private var panel: WidgetPanel?
-    private var hoverRelay: HoverRelay?
     private var sizeObservation: NSKeyValueObservation?
-    private var pendingHover: Task<Void, Never>?
     private var pendingCollapse: Task<Void, Never>?
     private var screensAsleep = false
 
@@ -47,27 +44,10 @@ final class DesktopWidgetController {
 
     // MARK: - Expansion
 
+    /// The card opens and closes only on a click, never on hover or at the end of a drag.
     func toggleFromClick() {
-        pendingHover?.cancel()
-        if state.cardVisible && state.pinned {
-            state.pinned = false
-            setExpanded(false)
-        } else {
-            state.pinned = true
-            setExpanded(true)
-        }
-    }
-
-    private func hoverChanged(_ inside: Bool) {
-        pendingHover?.cancel()
-        if inside && state.cardVisible { return }
-        if !inside && (state.pinned || !state.cardVisible) { return }
-        let delay: Duration = inside ? .milliseconds(300) : .milliseconds(600)
-        pendingHover = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            self?.setExpanded(inside)
-        }
+        if panel?.didDragThisPress == true { return }
+        setExpanded(!state.cardVisible)
     }
 
     private func setExpanded(_ expanded: Bool) {
@@ -133,15 +113,6 @@ final class DesktopWidgetController {
         host.sizingOptions = [.preferredContentSize]
         host.view.wantsLayer = true
         host.view.layer?.backgroundColor = .clear
-
-        let relay = HoverRelay { [weak self] inside in self?.hoverChanged(inside) }
-        host.view.addTrackingArea(NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: relay,
-            userInfo: nil
-        ))
-        hoverRelay = relay
 
         // NSHostingController doesn't always resize a non-activating panel when its
         // content grows (e.g. the sign-in card gaining a line), which squeezed the
@@ -227,6 +198,8 @@ final class WidgetPanel: NSPanel {
     var mascotShift: CGFloat = 0
     var onDragEnded: ((NSPoint) -> Void)?
     private var mouseDown: NSEvent?
+    /// Set once the current mouse press turns into a drag, so releasing it isn't taken as a click.
+    private(set) var didDragThisPress = false
     /// True while we move the window ourselves, so that isn't mistaken for a user drag.
     private var isRepositioning = false
 
@@ -245,12 +218,14 @@ final class WidgetPanel: NSPanel {
         switch event.type {
         case .leftMouseDown:
             mouseDown = event
+            didDragThisPress = false
         case .leftMouseDragged:
             if let down = mouseDown {
                 let dx = event.locationInWindow.x - down.locationInWindow.x
                 let dy = event.locationInWindow.y - down.locationInWindow.y
                 if hypot(dx, dy) > 3 {
                     mouseDown = nil
+                    didDragThisPress = true
                     // Hands the drag to the window server and returns right away; the new
                     // position is picked up in `windowMoved()` once the window actually moves.
                     performDrag(with: down)
@@ -288,18 +263,4 @@ final class WidgetPanel: NSPanel {
         super.setFrame(rect, display: flag)
         isRepositioning = false
     }
-}
-
-private final class HoverRelay: NSResponder {
-    private let handler: (Bool) -> Void
-
-    init(handler: @escaping (Bool) -> Void) {
-        self.handler = handler
-        super.init()
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    override func mouseEntered(with event: NSEvent) { handler(true) }
-    override func mouseExited(with event: NSEvent) { handler(false) }
 }

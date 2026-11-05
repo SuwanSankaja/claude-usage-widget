@@ -9,7 +9,7 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
 - **Menu bar icon**: the pixel critter plus your current session %.
 - **Popover card**: plan badge, animated progress bars, reset times, and a "Heads up" pace warning when you're on track to run out before the reset.
 - **Desktop mascot**: a little pixel critter that's always on screen and walks in place, blinks and looks around. Below it, a pill shows your session %.
-  - **Hover** to expand the full usage card. **Click** to pin it open, and click again to collapse.
+  - **Click** it to open the full usage card, and click again to close it. Hovering or dragging never opens it.
   - **Drag** it anywhere. It remembers its spot and stays put even when the card is nudged to fit on screen.
   - Its **mood follows your usage**: calm, then walking faster at 60%, sweating and turning red at 90%+, and asleep while you're signed out.
   - Right-click for options: keep above windows, animate, hide.
@@ -43,7 +43,7 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 
 ## Usage
 
-1. Hover the mascot, or open **Settings**, and click **Sign in to Claude**.
+1. Click the mascot, or open **Settings**, and click **Sign in to Claude**.
 2. claude.ai's sign-in opens in Claude Usage's own window. Sign in with Google, Apple or **Continue with email**, which sends a code to your inbox. The window closes by itself.
    - This login belongs to Claude Usage alone. Logging in or out of Claude in your browser never affects it. It lasts until you click **Sign Out** in Claude Usage.
    - The window remembers your Google and Apple sign-ins for next time. Signing out of Claude Usage clears only its claude.ai login.
@@ -61,7 +61,7 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 | Sign in through the default browser | `BrowserSignIn.swift` |
 | Reading and decrypting the browser's claude.ai cookies | `BrowserSession.swift` |
 | Private login window (with Google/Apple popups) | `LoginWindowController.swift` |
-| Mascot panel: hover/click expansion, dragging, pausing | `DesktopWidgetController.swift` |
+| Mascot panel: click-to-open card, dragging, pausing | `DesktopWidgetController.swift` |
 | Pixel mascot frames and Core Animation loop | `Views/PixelMascot.swift` |
 | UI | `Views/` |
 

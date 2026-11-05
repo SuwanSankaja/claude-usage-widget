@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Always-visible mascot with a small usage pill; expands into the full card on hover or click.
+/// Always-visible mascot with a small usage pill; click it to open the full card, click again to close it.
 struct MascotWidgetView: View {
     @EnvironmentObject private var store: UsageStore
     @ObservedObject var state: WidgetState
@@ -24,11 +24,11 @@ struct MascotWidgetView: View {
                 .frame(width: MascotRenderer.pointSize.width * mascotScale, height: MascotRenderer.pointSize.height * mascotScale)
                 .scaleEffect(state.cardVisible ? 1.06 : 1, anchor: .bottom)
 
-                UsagePill(pinned: state.pinned, scale: mascotScale)
+                UsagePill(scale: mascotScale)
             }
             .contentShape(Rectangle())
             .onTapGesture { DesktopWidgetController.shared.toggleFromClick() }
-            .help(state.pinned ? "Click to collapse" : "Click to keep open")
+            .help(state.cardVisible ? "Click to close" : "Click to show usage")
             .offset(x: state.mascotShift)
 
             // Stays in the layout while it fades, so the window only resizes when it's invisible.
@@ -44,7 +44,7 @@ struct MascotWidgetView: View {
         .fixedSize()
         .contextMenu {
             Button("Refresh now") { store.refresh() }
-            Button(state.pinned ? "Collapse" : "Keep open") { DesktopWidgetController.shared.toggleFromClick() }
+            Button(state.cardVisible ? "Hide usage" : "Show usage") { DesktopWidgetController.shared.toggleFromClick() }
             Divider()
             Toggle("Keep above other windows", isOn: $floatsOnTop)
             Toggle("Animate", isOn: $animate)
@@ -60,7 +60,6 @@ struct MascotWidgetView: View {
 
 private struct UsagePill: View {
     @EnvironmentObject private var store: UsageStore
-    let pinned: Bool
     var scale: CGFloat = 1
 
     var body: some View {
@@ -74,11 +73,6 @@ private struct UsagePill: View {
                     .contentTransition(.numericText(value: session.utilization))
             } else {
                 Text(store.isSignedIn ? "…" : "Sign in")
-            }
-            if pinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 8 * scale))
-                    .foregroundStyle(Theme.claude)
             }
         }
         .font(.system(size: 11 * scale, weight: .semibold, design: .rounded))
