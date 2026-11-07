@@ -15,7 +15,7 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
   - Right-click for options: keep above windows, animate, hide.
   - Resize it with **Settings → Display → Mascot size** (60–200%). It stays crisp at any size.
 - **Multiple accounts**: add as many Claude accounts as you like (for example personal and work).
-  - Each shown account gets its own critter, and they hold hands and look at each other: two side by side, three in a triangle, four in a square. Click a critter to open that account's card. Click another to switch.
+  - Each shown account gets its own critter, and they hold hands and look at each other: two side by side, three as that pair with one more just above, four as two pairs, one above the other. Click a critter to open that account's card. Click another to switch.
   - The menu bar popover has a tab for each account.
   - In **Settings → Accounts**, turn an account's switch off to hide it from the mascot and menu bar without signing it out. At least one and at most four accounts are shown at a time.
 - **Starts at login** automatically once installed to `/Applications`. You can turn this off in Settings.

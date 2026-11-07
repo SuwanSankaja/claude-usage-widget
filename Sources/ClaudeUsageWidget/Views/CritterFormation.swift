@@ -1,71 +1,63 @@
 import CoreGraphics
 
-/// Where each critter stands when several accounts are shown, and how they hold hands:
-/// two side by side, three in a small triangle, four in a square. Each critter holds
-/// hands with its neighbours and looks toward them.
+/// Where each critter stands when several accounts are shown, and who holds whose hand.
+/// Two stand side by side holding hands. Three: that pair, with the third just above
+/// them. Four: two such pairs, one above the other. Critters look at their partner
+/// and toward the other row.
 enum CritterFormation {
     static let maxCritters = 4
 
     struct Spot {
         /// Center of the critter (not its pill), in unscaled points.
         var center: CGPoint
-        /// Pill and plan go above the critter (top row of a triangle or square),
-        /// keeping the group compact and the arms short.
+        /// Pill and plan go above the critter (top row), keeping the group compact.
         var labelsAbove = false
         var leftGrip: MascotGrip?
         var rightGrip: MascotGrip?
-        /// Where the eyes look, in stage points.
+        /// Where the eyes rest, in stage points.
         var gaze: CGVector = .zero
     }
 
     /// Hands sit 28 pt either side of the critter's center, 1 pt below it.
     private static let handOffset = CGVector(dx: 28, dy: 1)
+    /// Half the distance between partners: close enough for a short, gentle clasp.
+    private static let pairHalfWidth: CGFloat = 36
+    /// Distance between rows: the top row's feet clear the bottom row's heads.
+    private static let rowGap: CGFloat = 54
 
     static func spots(count: Int) -> [Spot] {
         let n = min(max(count, 1), maxCritters)
-        // Clockwise from the top-left; vertical gaps fit one critter's legs and shadow.
-        let centers: [CGPoint] = switch n {
-        case 1: [.zero]
-        case 2: [CGPoint(x: -36, y: 0), CGPoint(x: 36, y: 0)]
-        case 3: [CGPoint(x: 0, y: 0), CGPoint(x: 44, y: 62), CGPoint(x: -44, y: 62)]
-        default: [CGPoint(x: -40, y: 0), CGPoint(x: 40, y: 0), CGPoint(x: 40, y: 62), CGPoint(x: -40, y: 62)]
+        let w = pairHalfWidth, h = rowGap
+        // Positions, plus the (left, right) pairs that hold hands.
+        let (centers, pairs): ([CGPoint], [(Int, Int)]) = switch n {
+        case 1: ([.zero], [])
+        case 2: ([CGPoint(x: -w, y: 0), CGPoint(x: w, y: 0)], [(0, 1)])
+        case 3: ([CGPoint(x: 0, y: 0), CGPoint(x: -w, y: h), CGPoint(x: w, y: h)], [(1, 2)])
+        default: ([CGPoint(x: -w, y: 0), CGPoint(x: w, y: 0), CGPoint(x: -w, y: h), CGPoint(x: w, y: h)], [(0, 1), (2, 3)])
         }
-        var spots = centers.map { Spot(center: $0, labelsAbove: n > 2 && $0.y == 0) }
-        guard n > 1 else { return spots }
+        let rows = Set(centers.map(\.y)).count
+        var spots = centers.map { Spot(center: $0, labelsAbove: rows > 1 && $0.y == 0) }
 
-        let middle = CGPoint(
-            x: centers.map(\.x).reduce(0, +) / CGFloat(n),
-            y: centers.map(\.y).reduce(0, +) / CGFloat(n)
-        )
-
-        // Look toward the partner, or the middle of the group.
+        // Eyes: toward the partner, and a little toward the other row.
         for index in spots.indices {
-            let dx = middle.x - centers[index].x, dy = middle.y - centers[index].y
-            let length = max(hypot(dx, dy), 1)
-            spots[index].gaze = CGVector(dx: dx / length * 1.6, dy: dy / length * 1.0)
+            let partner = pairs.first { $0.0 == index || $0.1 == index }
+            var dx: CGFloat = 0
+            if let partner { dx = partner.0 == index ? 1.6 : -1.6 }
+            var dy: CGFloat = 0
+            if rows > 1 { dy = centers[index].y == 0 ? (partner == nil ? 1.2 : 0.7) : -0.7 }
+            spots[index].gaze = CGVector(dx: dx, dy: dy)
         }
 
-        let edges = n == 2 ? [(0, 1)] : (0..<n).map { ($0, ($0 + 1) % n) }
-        for (index, (a, b)) in edges.enumerated() {
-            let leftA = usesLeftHand(a, toward: b, in: centers)
-            let leftB = usesLeftHand(b, toward: a, in: centers)
-            let pA = handPoint(centers[a], left: leftA)
-            let pB = handPoint(centers[b], left: leftB)
-
-            // One soft curve from hand to hand that sags away from the group,
-            // like arms held loosely; each critter draws its half up to the clasp.
+        for (index, (left, right)) in pairs.enumerated() {
+            let pA = CGPoint(x: centers[left].x + handOffset.dx, y: centers[left].y + handOffset.dy)
+            let pB = CGPoint(x: centers[right].x - handOffset.dx, y: centers[right].y + handOffset.dy)
+            // One soft curve from hand to hand, sagging a little like arms held loosely;
+            // each critter draws its half up to the clasp in the middle.
             let mid = CGPoint(x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2)
-            let length = max(hypot(pB.x - pA.x, pB.y - pA.y), 1)
-            var normal = CGVector(dx: -(pB.y - pA.y) / length, dy: (pB.x - pA.x) / length)
-            let outward = (mid.x - middle.x) * normal.dx + (mid.y - middle.y) * normal.dy
-            if abs(outward) < 1 ? normal.dy < 0 : outward < 0 {
-                normal = CGVector(dx: -normal.dx, dy: -normal.dy)
-            }
-            let sag = min(7, length * 0.16)
-            let control = CGPoint(x: mid.x + normal.dx * sag * 2, y: mid.y + normal.dy * sag * 2)
-            let clasp = CGPoint(x: mid.x + normal.dx * sag, y: mid.y + normal.dy * sag)
-
-            let phase = Double(index) / Double(edges.count)
+            let sag = min(7, (pB.x - pA.x) * 0.16)
+            let control = CGPoint(x: mid.x, y: mid.y + sag * 2)
+            let clasp = CGPoint(x: mid.x, y: mid.y + sag)
+            let phase = Double(index) / Double(max(pairs.count, 1))
             func grip(from hand: CGPoint) -> MascotGrip {
                 MascotGrip(
                     reach: CGVector(dx: clasp.x - hand.x, dy: clasp.y - hand.y),
@@ -73,25 +65,9 @@ enum CritterFormation {
                     phase: phase
                 )
             }
-            if leftA { spots[a].leftGrip = grip(from: pA) } else { spots[a].rightGrip = grip(from: pA) }
-            if leftB { spots[b].leftGrip = grip(from: pB) } else { spots[b].rightGrip = grip(from: pB) }
+            spots[left].rightGrip = grip(from: pA)
+            spots[right].leftGrip = grip(from: pB)
         }
         return spots
-    }
-
-    /// The neighbour further left gets the left hand.
-    private static func usesLeftHand(_ index: Int, toward other: Int, in centers: [CGPoint]) -> Bool {
-        let n = centers.count
-        let me = centers[index]
-        guard n > 2 else { return centers[other].x < me.x }
-        let prev = (index - 1 + n) % n
-        let next = (index + 1) % n
-        let prevIsLeft = centers[prev].x < centers[next].x
-            || (centers[prev].x == centers[next].x && centers[prev].y < centers[next].y)
-        return (other == prev) == prevIsLeft
-    }
-
-    private static func handPoint(_ center: CGPoint, left: Bool) -> CGPoint {
-        CGPoint(x: center.x + (left ? -handOffset.dx : handOffset.dx), y: center.y + handOffset.dy)
     }
 }
