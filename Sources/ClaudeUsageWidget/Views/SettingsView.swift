@@ -31,7 +31,7 @@ struct SettingsView: View {
                             .onTapGesture { withAnimation { addingAccount.toggle() } }
                     }
                     if store.accounts.count > 1 {
-                        Text("Turned-off accounts stay signed in but are hidden from the mascot and menu bar.")
+                        Text("Turned-off accounts stay signed in but are hidden from the mascot and menu bar. Up to \(UsageStore.maxVisible) can be shown at once.")
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -145,14 +145,18 @@ private struct AccountSettingsRow: View {
                 ))
                 .labelsHidden()
                 .controlSize(.small)
-                .disabled(!store.canHide(account))
-                .help(store.canHide(account)
-                      ? "Show this account on the mascot and in the menu bar"
-                      : "At least one account stays visible")
+                .disabled(account.enabled ? !store.canHide(account) : !store.canShow(account))
+                .help(help)
             }
             Button("Sign Out", role: .destructive) { store.remove(account) }
                 .controlSize(.small)
         }
+    }
+
+    private var help: String {
+        if account.enabled && !store.canHide(account) { return "At least one account stays visible" }
+        if !account.enabled && !store.canShow(account) { return "The mascot shows up to \(UsageStore.maxVisible) accounts" }
+        return "Show this account on the mascot and in the menu bar"
     }
 
     private var detail: String {

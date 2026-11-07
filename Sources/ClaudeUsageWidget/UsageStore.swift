@@ -12,6 +12,8 @@ final class UsageStore: ObservableObject {
     private var subscriptions: [String: AnyCancellable] = [:]
 
     private static let accountsKey = "accounts"
+    /// The mascot shows at most this many critters.
+    static let maxVisible = CritterFormation.maxCritters
 
     /// Accounts shown in the widget and menu bar.
     var visibleAccounts: [AccountSession] { accounts.filter(\.enabled) }
@@ -77,11 +79,11 @@ final class UsageStore: ObservableObject {
             let found = await ClaudeAPI(cookieHeader: cookieHeader).fetchAccountLabel()
             let label = found ?? browserAccount
             if let label, let existing = accounts.first(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
-                existing.enabled = true
+                if visibleAccounts.count < Self.maxVisible { existing.enabled = true }
                 existing.setSession(cookieHeader: cookieHeader, label: label, browserAccount: browserAccount)
             } else {
                 let record = AccountSession.Record(
-                    id: UUID().uuidString, label: label ?? "", enabled: true,
+                    id: UUID().uuidString, label: label ?? "", enabled: visibleAccounts.count < Self.maxVisible,
                     browserAccount: browserAccount, snapshot: nil
                 )
                 let account = AccountSession(record: record, cookieHeader: cookieHeader)
@@ -109,10 +111,14 @@ final class UsageStore: ObservableObject {
     /// Shows or hides an account in the widget and menu bar, without signing it out.
     /// At least one account always stays visible.
     func setEnabled(_ account: AccountSession, _ enabled: Bool) {
-        guard enabled || canHide(account) else { return }
+        guard enabled ? canShow(account) : canHide(account) else { return }
         account.enabled = enabled
         if enabled { account.refreshIfStale() } else { account.stop() }
         persist()
+    }
+
+    func canShow(_ account: AccountSession) -> Bool {
+        account.enabled || visibleAccounts.count < Self.maxVisible
     }
 
     func canHide(_ account: AccountSession) -> Bool {

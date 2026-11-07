@@ -62,6 +62,14 @@ struct AccountTabs: View {
     let select: (String) -> Void
 
     var body: some View {
+        if accounts.count > 3 {
+            ScrollView(.horizontal, showsIndicators: false) { tabs(stretch: false) }
+        } else {
+            tabs(stretch: true)
+        }
+    }
+
+    private func tabs(stretch: Bool) -> some View {
         HStack(spacing: 6) {
             ForEach(accounts) { account in
                 let selected = account.id == selectedID
@@ -80,7 +88,7 @@ struct AccountTabs: View {
                     .foregroundStyle(selected ? .white : .primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: stretch ? .infinity : nil)
                     .background(Capsule().fill(selected ? Theme.claude : Color.primary.opacity(0.07)))
                     .contentShape(Capsule())
                 }

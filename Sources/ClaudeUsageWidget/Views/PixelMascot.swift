@@ -43,6 +43,16 @@ enum MascotMood: Hashable {
     }
 }
 
+/// A hand held with a neighbouring critter.
+struct MascotGrip: Equatable {
+    /// From this critter's hand to the clasp, in stage points (64 × 46 stage, y down).
+    var reach: CGVector
+    /// Curve control point for the arm, relative to the hand.
+    var control: CGVector
+    /// Where in the shared swing cycle this pair of hands is (0–1), so a wave runs around the ring.
+    var phase: Double
+}
+
 /// The pixel critter, built from separate layers (body, arms, legs, eyes) that
 /// each get smooth, eased Core Animation loops. Playback runs in the render
 /// server at the display's frame rate, so it costs this process nothing.
@@ -50,14 +60,16 @@ struct PixelMascot: NSViewRepresentable {
     var mood: MascotMood
     var lookingAround = false
     var paused = false
-    /// Holding hands with the critter to the left / right.
-    var holdsLeft = false
-    var holdsRight = false
+    /// Hands held with neighbouring critters.
+    var leftGrip: MascotGrip?
+    var rightGrip: MascotGrip?
+    /// Where the eyes rest, toward the critter's companions (stage points).
+    var gaze: CGVector = .zero
 
     func makeNSView(context: Context) -> MascotLayerView { MascotLayerView() }
 
     func updateNSView(_ view: MascotLayerView, context: Context) {
-        view.update(mood: mood, lookingAround: lookingAround, holdsLeft: holdsLeft, holdsRight: holdsRight, paused: paused)
+        view.update(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, paused: paused)
     }
 }
 
@@ -65,8 +77,9 @@ final class MascotLayerView: NSView {
     private struct Configuration: Equatable {
         var mood: MascotMood
         var lookingAround: Bool
-        var holdsLeft: Bool
-        var holdsRight: Bool
+        var leftGrip: MascotGrip?
+        var rightGrip: MascotGrip?
+        var gaze: CGVector
     }
 
     /// One grid unit in points; the critter is 16 × 11.5 units.
@@ -102,8 +115,8 @@ final class MascotLayerView: NSView {
         CATransaction.commit()
     }
 
-    func update(mood: MascotMood, lookingAround: Bool, holdsLeft: Bool, holdsRight: Bool, paused: Bool) {
-        let next = Configuration(mood: mood, lookingAround: lookingAround, holdsLeft: holdsLeft, holdsRight: holdsRight)
+    func update(mood: MascotMood, lookingAround: Bool, leftGrip: MascotGrip?, rightGrip: MascotGrip?, gaze: CGVector, paused: Bool) {
+        let next = Configuration(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze)
         if next != configuration {
             configuration = next
             build(next)
@@ -136,16 +149,20 @@ final class MascotLayerView: NSView {
 
         // floater (vertical float) › critter (shiver) › parts
         let floater = container(in: stage)
+        // Held hands hang off the floater, so mood effects on the body never pull them apart.
+        if let grip = config.leftGrip { holdingArm(x: 0, grip: grip, color: bodyColor, in: floater) }
+        if let grip = config.rightGrip { holdingArm(x: 14, grip: grip, color: bodyColor, in: floater) }
         let critter = container(in: floater)
 
         let legs = [3, 5, 10, 12].map { block(CGFloat($0), 8.5, 1, 2.3, bodyColor, in: critter) }
-        // An arm holding a neighbour's hand stays still, midway through its sway.
-        let leftArm = block(0, config.holdsLeft ? 4.5 : 5, 2, 2, bodyColor, in: critter)
-        let rightArm = block(14, config.holdsRight ? 4.5 : 5, 2, 2, bodyColor, in: critter)
+        let leftArm = config.leftGrip == nil ? block(0, 5, 2, 2, bodyColor, in: critter) : nil
+        let rightArm = config.rightGrip == nil ? block(14, 5, 2, 2, bodyColor, in: critter) : nil
         block(2, 1, 12, 8, bodyColor, in: critter)
 
         // eyeLook (glancing) › eyeBlink (blinking) › two eyes
         let eyeLook = container(in: critter)
+        // Rest the eyes toward the critter's companions.
+        eyeLook.frame = eyeLook.frame.offsetBy(dx: config.gaze.dx, dy: config.gaze.dy)
         let eyeBlink = CALayer()
         let eyeHeight: CGFloat = sleeping ? 0.5 : (mood == .stressed || mood == .maxed ? 1.5 : 2)
         let eyeTop: CGFloat = sleeping ? 4.25 : 5 - eyeHeight
@@ -156,7 +173,7 @@ final class MascotLayerView: NSView {
 
         // Gentle float, with the shadow reacting to the height. Critters holding hands
         // all float together, on the same beat, so their hands stay joined.
-        let holding = config.holdsLeft || config.holdsRight
+        let holding = config.leftGrip != nil || config.rightGrip != nil
         let floatPeriod = holding ? 2.6 : 2.6 * t
         let floatHeight: CGFloat = holding ? -2 : (sleeping ? -1 : -2.5)
         oscillate(floater, "transform.translation.y", from: 0, to: floatHeight, period: floatPeriod, aligned: holding)
@@ -166,10 +183,10 @@ final class MascotLayerView: NSView {
         if !sleeping {
             // Arms sway out of step; legs paddle in alternating pairs.
             let limbPeriod = 1.3 * t
-            if !config.holdsLeft {
+            if let leftArm {
                 oscillate(leftArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod)
             }
-            if !config.holdsRight {
+            if let rightArm {
                 oscillate(rightArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod, phase: 0.5)
             }
             for (index, leg) in legs.enumerated() {
@@ -181,6 +198,13 @@ final class MascotLayerView: NSView {
 
             if config.lookingAround {
                 oscillate(eyeLook, "transform.translation.x", from: -1.5, to: 1.5, period: 0.9)
+            } else if config.gaze != .zero {
+                // Mostly watching its companions, now and then a glance out at you.
+                let back = -config.gaze.dx
+                loop(eyeLook, "transform.translation.x",
+                     values: [0, 0, back, back, 0, 0],
+                     keyTimes: [0, 0.55, 0.6, 0.76, 0.81, 1],
+                     duration: 11)
             } else {
                 // Now and then, glance left, then right.
                 loop(eyeLook, "transform.translation.x",
@@ -220,6 +244,41 @@ final class MascotLayerView: NSView {
                  keyTimes: [0, 0.03, 0.06, 0.09, 0.12, 0.15, 1],
                  duration: 3, easing: .linear)
         }
+    }
+
+    /// An arm reaching out in a soft curve to a clasp with a neighbour. Both neighbours
+    /// draw their half of the same curve and swing it on the same clock and phase,
+    /// so the hands stay joined while they swing.
+    private func holdingArm(x: CGFloat, grip: MascotGrip, color: CGColor, in parent: CALayer) {
+        let u = Self.u
+        let rig = container(in: parent)
+        let shoulder = block(x, 5, 2, 2, color, in: rig)
+        shoulder.cornerRadius = 0.4 * u
+
+        let hand = CGPoint(x: (x + 1) * u, y: 6 * u)
+        let end = CGPoint(x: hand.x + grip.reach.dx, y: hand.y + grip.reach.dy)
+        let arm = CAShapeLayer()
+        arm.frame = rig.bounds
+        let path = CGMutablePath()
+        path.move(to: hand)
+        path.addQuadCurve(to: end, control: CGPoint(x: hand.x + grip.control.dx, y: hand.y + grip.control.dy))
+        arm.path = path
+        arm.strokeColor = color
+        arm.fillColor = nil
+        arm.lineWidth = 1.5 * u
+        arm.lineCap = .round
+        rig.addSublayer(arm)
+
+        // Two rounded hands closing around each other.
+        let clasp = CALayer()
+        clasp.backgroundColor = color
+        clasp.bounds = CGRect(x: 0, y: 0, width: 2.5 * u, height: 2.2 * u)
+        clasp.cornerRadius = 1.0 * u
+        clasp.position = end
+        rig.addSublayer(clasp)
+
+        // A slow, gentle swing.
+        oscillate(rig, "transform.translation.y", from: 0.4, to: -1.2, period: 2.6, phase: grip.phase, aligned: true)
     }
 
     @discardableResult
