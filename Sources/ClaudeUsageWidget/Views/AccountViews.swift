@@ -57,6 +57,7 @@ struct UpdatedLabel: View {
 
 /// Small tabs to switch between accounts, each with its session %.
 struct AccountTabs: View {
+    @EnvironmentObject private var store: UsageStore
     let accounts: [AccountSession]
     let selectedID: String?
     let select: (String) -> Void
@@ -75,6 +76,10 @@ struct AccountTabs: View {
                 let selected = account.id == selectedID
                 Button { select(account.id) } label: {
                     HStack(spacing: 5) {
+                        if store.isClaudeCodeAccount(account) {
+                            Image(systemName: "terminal.fill")
+                                .foregroundStyle(selected ? .white : Theme.gold)
+                        }
                         Text(account.shortLabel)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -90,11 +95,25 @@ struct AccountTabs: View {
                     .padding(.vertical, 5)
                     .frame(maxWidth: stretch ? .infinity : nil)
                     .background(Capsule().fill(selected ? Theme.claude : Color.primary.opacity(0.07)))
+                    .overlay(Capsule().strokeBorder(Theme.gold, lineWidth: 1.5).opacity(store.isClaudeCodeAccount(account) ? 1 : 0))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .help(account.displayLabel)
             }
         }
+    }
+}
+
+/// Marks the account the Claude Code CLI is signed in with.
+struct ClaudeCodeBadge: View {
+    var body: some View {
+        Label("Claude Code", systemImage: "terminal.fill")
+            .font(.system(size: 10, weight: .semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .foregroundStyle(Theme.gold)
+            .background(Capsule().fill(Theme.gold.opacity(0.16)))
+            .help("Claude Code on this Mac is signed in with this account")
     }
 }

@@ -99,6 +99,7 @@ struct MascotWidgetView: View {
             // A lone critter puffs up a little while its card is open; critters holding
             // hands stay put (the open one's pill is outlined instead).
             grows: count == 1 && state.cardVisible,
+            isClaudeCode: store.isClaudeCodeAccount(account),
             part: part
         )
         .onTapGesture { DesktopWidgetController.shared.toggleFromClick(accountID: account?.id) }
@@ -107,8 +108,11 @@ struct MascotWidgetView: View {
 
     private func help(for account: AccountSession?, isOpen: Bool) -> String {
         guard let account else { return state.cardVisible ? "Click to close" : "Click to sign in" }
-        let name = visible.count > 1 ? "\(account.displayLabel)\n" : ""
-        return name + (isOpen ? "Click to close" : "Click to show usage")
+        var lines: [String] = []
+        if visible.count > 1 { lines.append(account.displayLabel) }
+        if store.isClaudeCodeAccount(account) { lines.append("Signed in to Claude Code") }
+        lines.append(isOpen ? "Click to close" : "Click to show usage")
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -123,6 +127,8 @@ private struct MascotColumn: View {
     let paused: Bool
     let scale: CGFloat
     let grows: Bool
+    /// Claude Code is signed in with this account: gold outline and badge.
+    let isClaudeCode: Bool
     var part: Part = .whole
 
     /// Critter, pill and plan, in unscaled points.
@@ -156,7 +162,8 @@ private struct MascotColumn: View {
                 paused: paused,
                 leftGrip: spot.leftGrip,
                 rightGrip: spot.rightGrip,
-                gaze: spot.gaze
+                gaze: spot.gaze,
+                highlighted: isClaudeCode
             )
             .frame(width: size.width, height: size.height)
             .scaleEffect(grows ? 1.06 : 1, anchor: .bottom)
@@ -178,10 +185,16 @@ private struct MascotColumn: View {
     @ViewBuilder
     private var planCaption: some View {
         if let account {
-            Text(account.isSignedIn ? (account.snapshot?.planName ?? " ") : "Signed out")
-                .font(.system(size: 9.5 * scale, weight: .semibold, design: .rounded))
-                .foregroundStyle(account.isSignedIn ? Theme.claude : Color.secondary)
-                .padding(.top, 2 * scale)
+            HStack(spacing: 3 * scale) {
+                if isClaudeCode {
+                    Image(systemName: "terminal.fill")
+                        .foregroundStyle(Theme.gold)
+                }
+                Text(account.isSignedIn ? (account.snapshot?.planName ?? " ") : "Signed out")
+                    .foregroundStyle(account.isSignedIn ? Theme.claude : Color.secondary)
+            }
+            .font(.system(size: 9.5 * scale, weight: .semibold, design: .rounded))
+            .padding(.top, 2 * scale)
         }
     }
 }
@@ -243,6 +256,7 @@ private struct ExpandedCard: View {
 }
 
 private struct AccountCardBody: View {
+    @EnvironmentObject private var store: UsageStore
     @ObservedObject var account: AccountSession
     let showsLabel: Bool
 
@@ -259,12 +273,17 @@ private struct AccountCardBody: View {
                     RefreshButton(account: account, size: 22)
                 }
             }
-            if showsLabel {
-                Text(account.displayLabel)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            if showsLabel || store.isClaudeCodeAccount(account) {
+                HStack(spacing: 6) {
+                    if showsLabel {
+                        Text(account.displayLabel)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    if store.isClaudeCodeAccount(account) { ClaudeCodeBadge() }
+                }
             }
         }
 

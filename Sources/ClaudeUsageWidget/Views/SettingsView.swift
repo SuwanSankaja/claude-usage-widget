@@ -129,10 +129,13 @@ private struct AccountSettingsRow: View {
             ClaudeMark(size: 30)
                 .opacity(account.enabled ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 2) {
-                Text(account.displayLabel)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    Text(account.displayLabel)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if store.isClaudeCodeAccount(account) { ClaudeCodeBadge() }
+                }
                 Text(detail)
                     .font(.system(size: 11.5))
                     .foregroundStyle(account.isSignedIn ? Color.secondary : Color.orange)

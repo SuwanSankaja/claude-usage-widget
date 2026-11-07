@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         enableLaunchAtLoginOnce()
         MainActor.assumeIsolated {
             UsageStore.shared.start()
+            ClaudeCodeWatcher.shared.start()
             DesktopWidgetController.shared.syncWithPreferences()
             BrowserSignIn.shared.resumeAfterRelaunchIfNeeded()
         }

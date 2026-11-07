@@ -65,11 +65,13 @@ struct PixelMascot: NSViewRepresentable {
     var rightGrip: MascotGrip?
     /// Where the eyes rest, toward the critter's companions (stage points).
     var gaze: CGVector = .zero
+    /// Gold outline: this is the account Claude Code is signed in with.
+    var highlighted = false
 
     func makeNSView(context: Context) -> MascotLayerView { MascotLayerView() }
 
     func updateNSView(_ view: MascotLayerView, context: Context) {
-        view.update(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, paused: paused)
+        view.update(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, highlighted: highlighted, paused: paused)
     }
 }
 
@@ -80,11 +82,15 @@ final class MascotLayerView: NSView {
         var leftGrip: MascotGrip?
         var rightGrip: MascotGrip?
         var gaze: CGVector
+        var highlighted: Bool
     }
 
     /// One grid unit in points; the critter is 16 × 11.5 units.
     static let u: CGFloat = 4
     private static let eyeColor = NSColor(white: 0.08, alpha: 1).cgColor
+    static let gold = NSColor(red: 1.0, green: 0.78, blue: 0.22, alpha: 1)
+    /// Thickness of the gold outline, in stage points.
+    private static let outlineWidth: CGFloat = 1.4
 
     private let stage = CALayer()
     private var configuration: Configuration?
@@ -115,8 +121,8 @@ final class MascotLayerView: NSView {
         CATransaction.commit()
     }
 
-    func update(mood: MascotMood, lookingAround: Bool, leftGrip: MascotGrip?, rightGrip: MascotGrip?, gaze: CGVector, paused: Bool) {
-        let next = Configuration(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze)
+    func update(mood: MascotMood, lookingAround: Bool, leftGrip: MascotGrip?, rightGrip: MascotGrip?, gaze: CGVector, highlighted: Bool, paused: Bool) {
+        let next = Configuration(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, highlighted: highlighted)
         if next != configuration {
             configuration = next
             build(next)
@@ -149,15 +155,31 @@ final class MascotLayerView: NSView {
 
         // floater (vertical float) › critter (shiver) › parts
         let floater = container(in: stage)
-        // Held hands hang off the floater, so mood effects on the body never pull them apart.
-        if let grip = config.leftGrip { holdingArm(x: 0, grip: grip, color: bodyColor, in: floater) }
-        if let grip = config.rightGrip { holdingArm(x: 14, grip: grip, color: bodyColor, in: floater) }
-        let critter = container(in: floater)
 
-        let legs = [3, 5, 10, 12].map { block(CGFloat($0), 8.5, 1, 2.3, bodyColor, in: critter) }
-        let leftArm = config.leftGrip == nil ? block(0, 5, 2, 2, bodyColor, in: critter) : nil
-        let rightArm = config.rightGrip == nil ? block(14, 5, 2, 2, bodyColor, in: critter) : nil
-        block(2, 1, 12, 8, bodyColor, in: critter)
+        // The figure is drawn once, or twice for the Claude Code account: first as a
+        // slightly larger gold silhouette, then the critter itself on top. Both get the
+        // same animations, so the outline hugs the critter as it moves.
+        let passes: [(color: CGColor, grow: CGFloat)] = config.highlighted
+            ? [(Self.gold.cgColor, Self.outlineWidth), (bodyColor, 0)]
+            : [(bodyColor, 0)]
+        var critters: [CALayer] = []
+        var legs: [(index: Int, layer: CALayer)] = []
+        var leftArms: [CALayer] = []
+        var rightArms: [CALayer] = []
+        for pass in passes {
+            // Held hands hang off the floater, so mood effects on the body never pull them apart.
+            if let grip = config.leftGrip { holdingArm(x: 0, grip: grip, color: pass.color, grow: pass.grow, in: floater) }
+            if let grip = config.rightGrip { holdingArm(x: 14, grip: grip, color: pass.color, grow: pass.grow, in: floater) }
+            let figure = container(in: floater)
+            for (index, x) in [3, 5, 10, 12].enumerated() {
+                legs.append((index, block(CGFloat(x), 8.5, 1, 2.3, pass.color, grow: pass.grow, in: figure)))
+            }
+            if config.leftGrip == nil { leftArms.append(block(0, 5, 2, 2, pass.color, grow: pass.grow, in: figure)) }
+            if config.rightGrip == nil { rightArms.append(block(14, 5, 2, 2, pass.color, grow: pass.grow, in: figure)) }
+            block(2, 1, 12, 8, pass.color, grow: pass.grow, in: figure)
+            critters.append(figure)
+        }
+        let critter = critters.last!
 
         // eyeLook (glancing) › eyeBlink (blinking) › two eyes
         let eyeLook = container(in: critter)
@@ -183,14 +205,14 @@ final class MascotLayerView: NSView {
         if !sleeping {
             // Arms sway out of step; legs paddle in alternating pairs.
             let limbPeriod = 1.3 * t
-            if let leftArm {
-                oscillate(leftArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod)
+            for arm in leftArms {
+                oscillate(arm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod)
             }
-            if let rightArm {
-                oscillate(rightArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod, phase: 0.5)
+            for arm in rightArms {
+                oscillate(arm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod, phase: 0.5)
             }
-            for (index, leg) in legs.enumerated() {
-                oscillate(leg, "transform.translation.y", from: 0, to: -1.4, period: limbPeriod, phase: index % 2 == 0 ? 0 : 0.5)
+            for leg in legs {
+                oscillate(leg.layer, "transform.translation.y", from: 0, to: -1.4, period: limbPeriod, phase: leg.index % 2 == 0 ? 0 : 0.5)
             }
 
             // Quick, natural blink every few seconds.
@@ -214,7 +236,9 @@ final class MascotLayerView: NSView {
             }
         } else {
             // Slow breathing while asleep, plus a drifting "z".
-            oscillate(critter, "transform.scale.y", from: 1, to: 0.97, period: floatPeriod, anchorBottom: true)
+            for figure in critters {
+                oscillate(figure, "transform.scale.y", from: 1, to: 0.97, period: floatPeriod, anchorBottom: true)
+            }
             let z = container(in: stage)
             z.frame = CGRect(x: 13.4 * u, y: 0.3 * u, width: 2 * u, height: 2 * u)
             // 4 × 4 pixel "Z" with a real diagonal.
@@ -239,21 +263,23 @@ final class MascotLayerView: NSView {
 
         if mood == .maxed {
             // A short nervous shiver every few seconds.
-            loop(critter, "transform.translation.x",
-                 values: [0, 0.8, -0.8, 0.8, -0.8, 0, 0],
-                 keyTimes: [0, 0.03, 0.06, 0.09, 0.12, 0.15, 1],
-                 duration: 3, easing: .linear)
+            for figure in critters {
+                loop(figure, "transform.translation.x",
+                     values: [0, 0.8, -0.8, 0.8, -0.8, 0, 0],
+                     keyTimes: [0, 0.03, 0.06, 0.09, 0.12, 0.15, 1],
+                     duration: 3, easing: .linear)
+            }
         }
     }
 
     /// An arm reaching out in a soft curve to a clasp with a neighbour. Both neighbours
     /// draw their half of the same curve and swing it on the same clock and phase,
     /// so the hands stay joined while they swing.
-    private func holdingArm(x: CGFloat, grip: MascotGrip, color: CGColor, in parent: CALayer) {
+    private func holdingArm(x: CGFloat, grip: MascotGrip, color: CGColor, grow: CGFloat = 0, in parent: CALayer) {
         let u = Self.u
         let rig = container(in: parent)
-        let shoulder = block(x, 5, 2, 2, color, in: rig)
-        shoulder.cornerRadius = 0.4 * u
+        let shoulder = block(x, 5, 2, 2, color, grow: grow, in: rig)
+        shoulder.cornerRadius = 0.4 * u + grow
 
         let hand = CGPoint(x: (x + 1) * u, y: 6 * u)
         let end = CGPoint(x: hand.x + grip.reach.dx, y: hand.y + grip.reach.dy)
@@ -265,15 +291,15 @@ final class MascotLayerView: NSView {
         arm.path = path
         arm.strokeColor = color
         arm.fillColor = nil
-        arm.lineWidth = 1.5 * u
+        arm.lineWidth = 1.5 * u + grow * 2
         arm.lineCap = .round
         rig.addSublayer(arm)
 
         // Two rounded hands closing around each other.
         let clasp = CALayer()
         clasp.backgroundColor = color
-        clasp.bounds = CGRect(x: 0, y: 0, width: 2.5 * u, height: 2.2 * u)
-        clasp.cornerRadius = 1.0 * u
+        clasp.bounds = CGRect(x: 0, y: 0, width: 2.5 * u + grow * 2, height: 2.2 * u + grow * 2)
+        clasp.cornerRadius = 1.0 * u + grow
         clasp.position = end
         rig.addSublayer(clasp)
 
@@ -282,10 +308,13 @@ final class MascotLayerView: NSView {
     }
 
     @discardableResult
-    private func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: CGColor, in parent: CALayer) -> CALayer {
+    private func block(
+        _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: CGColor,
+        grow: CGFloat = 0, in parent: CALayer
+    ) -> CALayer {
         let u = Self.u
         let layer = CALayer()
-        layer.frame = CGRect(x: x * u, y: y * u, width: w * u, height: h * u)
+        layer.frame = CGRect(x: x * u, y: y * u, width: w * u, height: h * u).insetBy(dx: -grow, dy: -grow)
         layer.backgroundColor = color
         parent.addSublayer(layer)
         return layer
