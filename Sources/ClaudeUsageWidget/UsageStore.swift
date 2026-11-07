@@ -1,36 +1,56 @@
 import AppKit
+import Combine
 import SwiftUI
 
+/// All signed-in Claude accounts, in the order they were added.
 @MainActor
 final class UsageStore: ObservableObject {
     static let shared = UsageStore()
 
-    enum Status: Equatable {
-        case signedOut(reason: String?)
-        case ok
-        case error(String)
+    @Published private(set) var accounts: [AccountSession] = []
+    private(set) var isAsleep = false
+    private var subscriptions: [String: AnyCancellable] = [:]
+
+    private static let accountsKey = "accounts"
+    /// The mascot shows at most this many critters.
+    static let maxVisible = CritterFormation.maxCritters
+
+    /// Accounts shown in the widget and menu bar.
+    var visibleAccounts: [AccountSession] { accounts.filter(\.enabled) }
+    /// The account the menu bar shows.
+    var primary: AccountSession? { visibleAccounts.first }
+    var hasAccounts: Bool { !accounts.isEmpty }
+
+    func account(id: String?) -> AccountSession? {
+        accounts.first { $0.id == id }
     }
 
-    @Published private(set) var snapshot: UsageSnapshot?
-    @Published private(set) var status: Status
-    @Published private(set) var isRefreshing = false
-
-    private var cookieHeader: String?
-    private var organization: (id: String, plan: String, fetchedAt: Date)?
-    private var timer: Timer?
-    private var isAsleep = false
-    private static let cacheKey = "lastSnapshot"
-
-    var isSignedIn: Bool { cookieHeader != nil }
-
     private init() {
-        cookieHeader = Keychain.load()
-        status = cookieHeader == nil ? .signedOut(reason: nil) : .ok
-        if cookieHeader != nil,
-           let data = UserDefaults.standard.data(forKey: Self.cacheKey),
-           let cached = try? JSONDecoder().decode(UsageSnapshot.self, from: data) {
-            snapshot = cached
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: Self.accountsKey),
+           let records = try? JSONDecoder().decode([AccountSession.Record].self, from: data) {
+            records.forEach { register(AccountSession(record: $0)) }
+        } else {
+            migrateSingleAccount()
         }
+    }
+
+    /// Versions before multi-account kept one session under a fixed Keychain item.
+    private func migrateSingleAccount() {
+        let defaults = UserDefaults.standard
+        guard let cookie = Keychain.load(item: Keychain.legacyItem) else { return }
+        let browserAccount = defaults.string(forKey: "signedInBrowserAccount")
+        let snapshot = defaults.data(forKey: "lastSnapshot").flatMap { try? JSONDecoder().decode(UsageSnapshot.self, from: $0) }
+        let record = AccountSession.Record(
+            id: UUID().uuidString, label: browserAccount ?? "", enabled: true,
+            browserAccount: browserAccount, snapshot: snapshot
+        )
+        Keychain.save(cookie, item: Keychain.item(for: record.id))
+        register(AccountSession(record: record, cookieHeader: cookie))
+        persist()
+        Keychain.delete(item: Keychain.legacyItem)
+        defaults.removeObject(forKey: "signedInBrowserAccount")
+        defaults.removeObject(forKey: "lastSnapshot")
     }
 
     func start() {
@@ -38,135 +58,98 @@ final class UsageStore: ObservableObject {
         center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.isAsleep = true
-                self?.timer?.invalidate()
+                self?.accounts.forEach { $0.stop() }
             }
         }
         center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.isAsleep = false
-                self?.refresh()
+                self?.refreshAll()
             }
         }
-        refresh()
+        refreshAll()
     }
 
-    // MARK: - Session
+    // MARK: - Accounts
 
-    /// Set when the login was taken from the user's browser: the account's label,
-    /// used to reconnect after the user logs out and back in there.
-    private static let browserAccountKey = "signedInBrowserAccount"
+    /// Adds a login, or updates the matching account if it's already in the list
+    /// (e.g. signing in again after its login ended).
+    func add(cookieHeader: String, browserAccount: String? = nil) {
+        Task {
+            let found = await ClaudeAPI(cookieHeader: cookieHeader).fetchAccountLabel()
+            let label = found ?? browserAccount
+            if let label, let existing = accounts.first(where: { $0.label.caseInsensitiveCompare(label) == .orderedSame }) {
+                if visibleAccounts.count < Self.maxVisible { existing.enabled = true }
+                existing.setSession(cookieHeader: cookieHeader, label: label, browserAccount: browserAccount)
+            } else {
+                let record = AccountSession.Record(
+                    id: UUID().uuidString, label: label ?? "", enabled: visibleAccounts.count < Self.maxVisible,
+                    browserAccount: browserAccount, snapshot: nil
+                )
+                let account = AccountSession(record: record, cookieHeader: cookieHeader)
+                register(account)
+                account.setSession(cookieHeader: cookieHeader, label: label, browserAccount: browserAccount)
+            }
+            persist()
+            DesktopWidgetController.shared.syncWithPreferences()
+        }
+    }
 
-    private var browserAccount: String? { UserDefaults.standard.string(forKey: Self.browserAccountKey) }
-
-    func signIn(cookieHeader: String, browserAccount: String? = nil) {
-        UserDefaults.standard.set(browserAccount, forKey: Self.browserAccountKey)
-        Keychain.save(cookieHeader)
-        self.cookieHeader = cookieHeader
-        organization = nil
-        status = .ok
-        refresh()
+    /// Signs one account out of Claude Usage.
+    func remove(_ account: AccountSession) {
+        account.forget()
+        subscriptions[account.id] = nil
+        accounts.removeAll { $0.id == account.id }
+        // Never leave every remaining account hidden.
+        if visibleAccounts.isEmpty, let first = accounts.first {
+            setEnabled(first, true)
+        }
+        persist()
         DesktopWidgetController.shared.syncWithPreferences()
     }
 
-    func signOut(reason: String? = nil) {
-        Keychain.delete()
-        LoginWindowController.shared.forgetClaudeLogin()
-        UserDefaults.standard.removeObject(forKey: Self.browserAccountKey)
-        UserDefaults.standard.removeObject(forKey: Self.cacheKey)
-        cookieHeader = nil
-        organization = nil
-        snapshot = nil
-        timer?.invalidate()
-        status = .signedOut(reason: reason)
-        DesktopWidgetController.shared.syncWithPreferences()
+    /// Shows or hides an account in the widget and menu bar, without signing it out.
+    /// At least one account always stays visible.
+    func setEnabled(_ account: AccountSession, _ enabled: Bool) {
+        guard enabled ? canShow(account) : canHide(account) else { return }
+        account.enabled = enabled
+        if enabled { account.refreshIfStale() } else { account.stop() }
+        persist()
+    }
+
+    func canShow(_ account: AccountSession) -> Bool {
+        account.enabled || visibleAccounts.count < Self.maxVisible
+    }
+
+    func canHide(_ account: AccountSession) -> Bool {
+        !account.enabled || visibleAccounts.count > 1
+    }
+
+    private func register(_ account: AccountSession) {
+        account.onChange = { [weak self] in self?.persist() }
+        // Re-render anything watching the store when an account changes.
+        subscriptions[account.id] = account.objectWillChange.sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.objectWillChange.send() }
+        }
+        accounts.append(account)
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(accounts.map(\.record)) else { return }
+        UserDefaults.standard.set(data, forKey: Self.accountsKey)
     }
 
     // MARK: - Refreshing
 
+    func refreshAll() {
+        visibleAccounts.forEach { $0.refresh() }
+    }
+
     func refreshIfStale(maxAge: TimeInterval = 60) {
-        if let fetched = snapshot?.fetchedAt, Date.now.timeIntervalSince(fetched) < maxAge { return }
-        refresh()
+        visibleAccounts.forEach { $0.refreshIfStale(maxAge: maxAge) }
     }
 
-    func refresh() {
-        guard let cookie = cookieHeader, !isRefreshing else { return }
-        isRefreshing = true
-        Task {
-            defer {
-                isRefreshing = false
-                scheduleNextRefresh()
-            }
-            do {
-                var active = cookie
-                let next: UsageSnapshot
-                do {
-                    next = try await load(cookie: cookie)
-                } catch ClaudeAPIError.sessionExpired {
-                    // A browser login ends when the user logs out in the browser.
-                    // If they're signed back in to the same account there, carry on.
-                    guard let account = browserAccount,
-                          let fresh = await BrowserSignIn.shared.freshSession(for: account),
-                          fresh != cookie, cookieHeader == cookie
-                    else { throw ClaudeAPIError.sessionExpired }
-                    Keychain.save(fresh)
-                    cookieHeader = fresh
-                    organization = nil
-                    active = fresh
-                    next = try await load(cookie: fresh)
-                }
-                guard cookieHeader == active else { return } // signed out mid-flight
-                withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) { snapshot = next }
-                status = .ok
-                if let data = try? JSONEncoder().encode(next) {
-                    UserDefaults.standard.set(data, forKey: Self.cacheKey)
-                }
-            } catch ClaudeAPIError.sessionExpired {
-                let reason = browserAccount != nil
-                    ? "You were signed out of Claude in \(Browser.systemDefault()?.name ?? "your browser"). Sign in again to continue."
-                    : ClaudeAPIError.sessionExpired.errorDescription
-                signOut(reason: reason)
-            } catch {
-                status = .error(error.localizedDescription)
-            }
-        }
-    }
-
-    private func load(cookie: String) async throws -> UsageSnapshot {
-        let api = ClaudeAPI(cookieHeader: cookie)
-        // The org (and plan) rarely changes, so only look it up hourly.
-        if organization == nil || Date.now.timeIntervalSince(organization!.fetchedAt) > 3600 {
-            let orgs = try await api.fetchOrganizations()
-            guard let org = api.pickOrganization(from: orgs), let id = org["uuid"] as? String else {
-                throw ClaudeAPIError.noChatOrganization
-            }
-            organization = (id, UsageParser.planName(for: org), .now)
-        }
-        let org = organization!
-        do {
-            let usage = try await api.fetchUsage(orgID: org.id)
-            return UsageParser.snapshot(usage: usage, planName: org.plan)
-        } catch {
-            organization = nil
-            throw error
-        }
-    }
-
-    /// One timer at a time, with generous tolerance so macOS can coalesce wake-ups.
-    func scheduleNextRefresh() {
-        timer?.invalidate()
-        guard isSignedIn, !isAsleep else { return }
-        let minutes = UserDefaults.standard.integer(forKey: Prefs.refreshMinutes)
-        var interval = TimeInterval(max(1, minutes) * 60)
-        // Refresh right after the session resets so the bar drops back to 0.
-        if let reset = snapshot?.session?.resetsAt {
-            let untilReset = reset.timeIntervalSinceNow + 5
-            if untilReset > 5 { interval = min(interval, untilReset) }
-        }
-        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
-        }
-        timer.tolerance = min(60, interval * 0.2)
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+    func rescheduleAll() {
+        accounts.forEach { $0.scheduleNextRefresh() }
     }
 }

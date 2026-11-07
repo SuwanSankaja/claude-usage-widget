@@ -165,15 +165,15 @@ struct PlanBadge: View {
 }
 
 struct RefreshButton: View {
-    @EnvironmentObject private var store: UsageStore
+    @ObservedObject var account: AccountSession
     var size: CGFloat = 26
 
     var body: some View {
         IconButton(systemName: "arrow.clockwise", size: size, help: "Refresh now") {
-            store.refresh()
+            account.refresh()
         }
-        .symbolEffect(.rotate, options: .repeating, isActive: store.isRefreshing)
-        .disabled(store.isRefreshing || !store.isSignedIn)
+        .symbolEffect(.rotate, options: .repeating, isActive: account.isRefreshing)
+        .disabled(account.isRefreshing || !account.isSignedIn)
     }
 }
 

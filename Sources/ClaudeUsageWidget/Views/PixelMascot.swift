@@ -10,10 +10,10 @@ enum MascotMood: Hashable {
     case maxed      // limit reached
 
     @MainActor
-    init(store: UsageStore) {
-        guard store.isSignedIn else { self = .sleeping; return }
-        let session = store.snapshot?.session?.utilization ?? 0
-        let weekly = store.snapshot?.weekly?.utilization ?? 0
+    init(account: AccountSession?) {
+        guard let account, account.isSignedIn else { self = .sleeping; return }
+        let session = account.snapshot?.session?.utilization ?? 0
+        let weekly = account.snapshot?.weekly?.utilization ?? 0
         switch max(session, weekly) {
         case 100...: self = .maxed
         case 90..<100: self = .stressed
@@ -43,6 +43,16 @@ enum MascotMood: Hashable {
     }
 }
 
+/// A hand held with a neighbouring critter.
+struct MascotGrip: Equatable {
+    /// From this critter's hand to the clasp, in stage points (64 × 46 stage, y down).
+    var reach: CGVector
+    /// Curve control point for the arm, relative to the hand.
+    var control: CGVector
+    /// Where in the shared swing cycle this pair of hands is (0–1), so a wave runs around the ring.
+    var phase: Double
+}
+
 /// The pixel critter, built from separate layers (body, arms, legs, eyes) that
 /// each get smooth, eased Core Animation loops. Playback runs in the render
 /// server at the display's frame rate, so it costs this process nothing.
@@ -50,11 +60,16 @@ struct PixelMascot: NSViewRepresentable {
     var mood: MascotMood
     var lookingAround = false
     var paused = false
+    /// Hands held with neighbouring critters.
+    var leftGrip: MascotGrip?
+    var rightGrip: MascotGrip?
+    /// Where the eyes rest, toward the critter's companions (stage points).
+    var gaze: CGVector = .zero
 
     func makeNSView(context: Context) -> MascotLayerView { MascotLayerView() }
 
     func updateNSView(_ view: MascotLayerView, context: Context) {
-        view.update(mood: mood, lookingAround: lookingAround, paused: paused)
+        view.update(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, paused: paused)
     }
 }
 
@@ -62,10 +77,13 @@ final class MascotLayerView: NSView {
     private struct Configuration: Equatable {
         var mood: MascotMood
         var lookingAround: Bool
+        var leftGrip: MascotGrip?
+        var rightGrip: MascotGrip?
+        var gaze: CGVector
     }
 
     /// One grid unit in points; the critter is 16 × 11.5 units.
-    private static let u: CGFloat = 4
+    static let u: CGFloat = 4
     private static let eyeColor = NSColor(white: 0.08, alpha: 1).cgColor
 
     private let stage = CALayer()
@@ -97,8 +115,8 @@ final class MascotLayerView: NSView {
         CATransaction.commit()
     }
 
-    func update(mood: MascotMood, lookingAround: Bool, paused: Bool) {
-        let next = Configuration(mood: mood, lookingAround: lookingAround)
+    func update(mood: MascotMood, lookingAround: Bool, leftGrip: MascotGrip?, rightGrip: MascotGrip?, gaze: CGVector, paused: Bool) {
+        let next = Configuration(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze)
         if next != configuration {
             configuration = next
             build(next)
@@ -131,15 +149,20 @@ final class MascotLayerView: NSView {
 
         // floater (vertical float) › critter (shiver) › parts
         let floater = container(in: stage)
+        // Held hands hang off the floater, so mood effects on the body never pull them apart.
+        if let grip = config.leftGrip { holdingArm(x: 0, grip: grip, color: bodyColor, in: floater) }
+        if let grip = config.rightGrip { holdingArm(x: 14, grip: grip, color: bodyColor, in: floater) }
         let critter = container(in: floater)
 
         let legs = [3, 5, 10, 12].map { block(CGFloat($0), 8.5, 1, 2.3, bodyColor, in: critter) }
-        let leftArm = block(0, 5, 2, 2, bodyColor, in: critter)
-        let rightArm = block(14, 5, 2, 2, bodyColor, in: critter)
+        let leftArm = config.leftGrip == nil ? block(0, 5, 2, 2, bodyColor, in: critter) : nil
+        let rightArm = config.rightGrip == nil ? block(14, 5, 2, 2, bodyColor, in: critter) : nil
         block(2, 1, 12, 8, bodyColor, in: critter)
 
         // eyeLook (glancing) › eyeBlink (blinking) › two eyes
         let eyeLook = container(in: critter)
+        // Rest the eyes toward the critter's companions.
+        eyeLook.frame = eyeLook.frame.offsetBy(dx: config.gaze.dx, dy: config.gaze.dy)
         let eyeBlink = CALayer()
         let eyeHeight: CGFloat = sleeping ? 0.5 : (mood == .stressed || mood == .maxed ? 1.5 : 2)
         let eyeTop: CGFloat = sleeping ? 4.25 : 5 - eyeHeight
@@ -148,17 +171,24 @@ final class MascotLayerView: NSView {
         block(0, 0, 1, eyeHeight, Self.eyeColor, in: eyeBlink)
         block(7, 0, 1, eyeHeight, Self.eyeColor, in: eyeBlink)
 
-        // Gentle float, with the shadow reacting to the height.
-        let floatPeriod = 2.6 * t
-        oscillate(floater, "transform.translation.y", from: 0, to: sleeping ? -1 : -2.5, period: floatPeriod)
-        oscillate(shadow, "transform.scale.x", from: 1, to: sleeping ? 0.92 : 0.78, period: floatPeriod)
-        oscillate(shadow, "opacity", from: 1, to: sleeping ? 0.85 : 0.55, period: floatPeriod)
+        // Gentle float, with the shadow reacting to the height. Critters holding hands
+        // all float together, on the same beat, so their hands stay joined.
+        let holding = config.leftGrip != nil || config.rightGrip != nil
+        let floatPeriod = holding ? 2.6 : 2.6 * t
+        let floatHeight: CGFloat = holding ? -2 : (sleeping ? -1 : -2.5)
+        oscillate(floater, "transform.translation.y", from: 0, to: floatHeight, period: floatPeriod, aligned: holding)
+        oscillate(shadow, "transform.scale.x", from: 1, to: sleeping ? 0.92 : 0.78, period: floatPeriod, aligned: holding)
+        oscillate(shadow, "opacity", from: 1, to: sleeping ? 0.85 : 0.55, period: floatPeriod, aligned: holding)
 
         if !sleeping {
             // Arms sway out of step; legs paddle in alternating pairs.
             let limbPeriod = 1.3 * t
-            oscillate(leftArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod)
-            oscillate(rightArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod, phase: 0.5)
+            if let leftArm {
+                oscillate(leftArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod)
+            }
+            if let rightArm {
+                oscillate(rightArm, "transform.translation.y", from: 0.5, to: -1.5, period: limbPeriod, phase: 0.5)
+            }
             for (index, leg) in legs.enumerated() {
                 oscillate(leg, "transform.translation.y", from: 0, to: -1.4, period: limbPeriod, phase: index % 2 == 0 ? 0 : 0.5)
             }
@@ -168,6 +198,13 @@ final class MascotLayerView: NSView {
 
             if config.lookingAround {
                 oscillate(eyeLook, "transform.translation.x", from: -1.5, to: 1.5, period: 0.9)
+            } else if config.gaze != .zero {
+                // Mostly watching its companions, now and then a glance out at you.
+                let back = -config.gaze.dx
+                loop(eyeLook, "transform.translation.x",
+                     values: [0, 0, back, back, 0, 0],
+                     keyTimes: [0, 0.55, 0.6, 0.76, 0.81, 1],
+                     duration: 11)
             } else {
                 // Now and then, glance left, then right.
                 loop(eyeLook, "transform.translation.x",
@@ -209,6 +246,41 @@ final class MascotLayerView: NSView {
         }
     }
 
+    /// An arm reaching out in a soft curve to a clasp with a neighbour. Both neighbours
+    /// draw their half of the same curve and swing it on the same clock and phase,
+    /// so the hands stay joined while they swing.
+    private func holdingArm(x: CGFloat, grip: MascotGrip, color: CGColor, in parent: CALayer) {
+        let u = Self.u
+        let rig = container(in: parent)
+        let shoulder = block(x, 5, 2, 2, color, in: rig)
+        shoulder.cornerRadius = 0.4 * u
+
+        let hand = CGPoint(x: (x + 1) * u, y: 6 * u)
+        let end = CGPoint(x: hand.x + grip.reach.dx, y: hand.y + grip.reach.dy)
+        let arm = CAShapeLayer()
+        arm.frame = rig.bounds
+        let path = CGMutablePath()
+        path.move(to: hand)
+        path.addQuadCurve(to: end, control: CGPoint(x: hand.x + grip.control.dx, y: hand.y + grip.control.dy))
+        arm.path = path
+        arm.strokeColor = color
+        arm.fillColor = nil
+        arm.lineWidth = 1.5 * u
+        arm.lineCap = .round
+        rig.addSublayer(arm)
+
+        // Two rounded hands closing around each other.
+        let clasp = CALayer()
+        clasp.backgroundColor = color
+        clasp.bounds = CGRect(x: 0, y: 0, width: 2.5 * u, height: 2.2 * u)
+        clasp.cornerRadius = 1.0 * u
+        clasp.position = end
+        rig.addSublayer(clasp)
+
+        // A slow, gentle swing.
+        oscillate(rig, "transform.translation.y", from: 0.4, to: -1.2, period: 2.6, phase: grip.phase, aligned: true)
+    }
+
     @discardableResult
     private func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: CGColor, in parent: CALayer) -> CALayer {
         let u = Self.u
@@ -231,7 +303,7 @@ final class MascotLayerView: NSView {
     /// Eases back and forth between two values forever, like a sine wave.
     private func oscillate(
         _ layer: CALayer, _ keyPath: String, from: CGFloat, to: CGFloat,
-        period: CFTimeInterval, phase: Double = 0, anchorBottom: Bool = false
+        period: CFTimeInterval, phase: Double = 0, anchorBottom: Bool = false, aligned: Bool = false
     ) {
         if anchorBottom {
             let frame = layer.frame
@@ -246,6 +318,12 @@ final class MascotLayerView: NSView {
         animation.repeatCount = .infinity
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         animation.timeOffset = period * phase
+        if aligned {
+            // Start at the point in the cycle given by the clock rather than "now", so
+            // critters built at different moments still move in step.
+            let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+            animation.timeOffset += now.truncatingRemainder(dividingBy: period)
+        }
         animation.isRemovedOnCompletion = false
         layer.add(animation, forKey: keyPath)
     }
@@ -272,11 +350,11 @@ final class MascotLayerView: NSView {
             layer.speed = 0
             layer.timeOffset = now
         } else {
-            let pausedAt = layer.timeOffset
+            // Rejoin the live clock rather than carrying on from the paused frame,
+            // so neighbouring critters stay in step. The jump happens while unseen.
             layer.speed = 1
             layer.timeOffset = 0
             layer.beginTime = 0
-            layer.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - pausedAt
         }
     }
 }

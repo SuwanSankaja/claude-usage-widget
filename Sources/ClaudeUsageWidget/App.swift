@@ -13,7 +13,7 @@ struct ClaudeUsageWidgetApp: App {
             PopoverView()
                 .environmentObject(store)
         } label: {
-            MenuBarLabel(snapshot: store.snapshot, showPercent: showPercent)
+            MenuBarLabel(snapshot: store.primary?.snapshot, showPercent: showPercent)
         }
         .menuBarExtraStyle(.window)
         // Shown in the top-left "Claude Usage" menu while the Settings window is open.
@@ -21,8 +21,6 @@ struct ClaudeUsageWidgetApp: App {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { SettingsWindowController.shared.show() }
                     .keyboardShortcut(",")
-                Button("Sign Out") { store.signOut() }
-                    .disabled(!store.isSignedIn)
             }
         }
     }

@@ -8,12 +8,16 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
 
 - **Menu bar icon**: the pixel critter plus your current session %.
 - **Popover card**: plan badge, animated progress bars, reset times, and a "Heads up" pace warning when you're on track to run out before the reset.
-- **Desktop mascot**: a little pixel critter that's always on screen and walks in place, blinks and looks around. Below it, a pill shows your session %.
+- **Desktop mascot**: a little pixel critter that's always on screen and walks in place, blinks and looks around. Below it, a pill shows your session % with your plan underneath.
   - **Click** it to open the full usage card, and click again to close it. Hovering or dragging never opens it.
   - **Drag** it anywhere. It remembers its spot and stays put even when the card is nudged to fit on screen.
   - Its **mood follows your usage**: calm, then walking faster at 60%, sweating and turning red at 90%+, and asleep while you're signed out.
   - Right-click for options: keep above windows, animate, hide.
   - Resize it with **Settings → Display → Mascot size** (60–200%). It stays crisp at any size.
+- **Multiple accounts**: add as many Claude accounts as you like (for example personal and work).
+  - Each shown account gets its own critter, and they hold hands and look at each other: two side by side, three as that pair with one more just above, four as two pairs, one above the other. Click a critter to open that account's card. Click another to switch.
+  - The menu bar popover has a tab for each account.
+  - In **Settings → Accounts**, turn an account's switch off to hide it from the mascot and menu bar without signing it out. At least one and at most four accounts are shown at a time.
 - **Starts at login** automatically once installed to `/Applications`. You can turn this off in Settings.
 - **Interactive**:
   - Hover a bar to see a live countdown ("Resets in 2h 14m").
@@ -47,7 +51,8 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 2. claude.ai's sign-in opens in Claude Usage's own window. Sign in with Google, Apple or **Continue with email**, which sends a code to your inbox. The window closes by itself.
    - This login belongs to Claude Usage alone. Logging in or out of Claude in your browser never affects it. It lasts until you click **Sign Out** in Claude Usage.
    - The window remembers your Google and Apple sign-ins for next time. Signing out of Claude Usage clears only its claude.ai login.
-3. Alternatives:
+3. To track another account, open **Settings → Accounts → Add another account** and sign in again. Each sign-in starts fresh, so you can choose a different Google account or email. Signing in to an account that's already listed just renews its login.
+4. Alternatives:
    - **Use your browser's login** (Brave, Chrome, Edge, Arc, Vivaldi, Opera, Chromium, Firefox). The app lists the Claude accounts signed in across your browser profiles. This login is **shared** with the browser, so logging out of Claude there signs the app out too. The app reconnects if you sign back in to the same account. It needs a one-time Keychain **Always Allow**, and may need **Full Disk Access**.
    - **Use a session key**: paste a `sessionKey` cookie, from the menu bar popover.
 
@@ -65,7 +70,7 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 | Pixel mascot frames and Core Animation loop | `Views/PixelMascot.swift` |
 | UI | `Views/` |
 
-**Privacy:** the session cookie is stored only in your login Keychain and is only ever sent to `claude.ai`.
+**Privacy:** each account's session cookie is stored only in your login Keychain and is only ever sent to `claude.ai`.
 
 **Note:** the usage endpoint is the internal one the claude.ai web app uses. It isn't a public API, so it could change without notice.
 
