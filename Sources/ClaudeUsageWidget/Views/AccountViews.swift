@@ -1,0 +1,92 @@
+import SwiftUI
+
+/// One account's usage: pace warning, bars and errors, or a prompt to sign in again.
+/// Shared by the menu bar popover and the mascot card.
+struct AccountUsageContent: View {
+    @ObservedObject var account: AccountSession
+    var compact = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 14 : 16) {
+            if !account.isSignedIn {
+                VStack(alignment: .leading, spacing: 10) {
+                    if case .signedOut(let reason?) = account.status {
+                        Text(reason)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    SignInOptions()
+                }
+            } else if let snapshot = account.snapshot {
+                if let warning = UsageFormat.paceWarning(for: snapshot) {
+                    PaceBanner(text: warning)
+                }
+                UsageRows(snapshot: snapshot, compact: compact)
+            } else {
+                SkeletonRows()
+            }
+
+            if case .error(let message) = account.status {
+                ErrorBanner(text: message)
+            }
+        }
+    }
+}
+
+/// "Updated just now", "Updated 3 min ago"…
+struct UpdatedLabel: View {
+    @ObservedObject var account: AccountSession
+    var size: CGFloat = 11
+
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            Text(text)
+                .font(.system(size: size))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var text: String {
+        if account.isRefreshing { return "Updating…" }
+        guard let fetched = account.snapshot?.fetchedAt else { return "Not updated yet" }
+        if Date.now.timeIntervalSince(fetched) < 60 { return "Updated just now" }
+        return "Updated \(fetched.formatted(.relative(presentation: .named)))"
+    }
+}
+
+/// Small tabs to switch between accounts, each with its session %.
+struct AccountTabs: View {
+    let accounts: [AccountSession]
+    let selectedID: String?
+    let select: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(accounts) { account in
+                let selected = account.id == selectedID
+                Button { select(account.id) } label: {
+                    HStack(spacing: 5) {
+                        Text(account.shortLabel)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if let session = account.snapshot?.session {
+                            Text(UsageFormat.percentLabel(session.utilization, remaining: false))
+                                .monospacedDigit()
+                                .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                        }
+                    }
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(selected ? .white : .primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .background(Capsule().fill(selected ? Theme.claude : Color.primary.opacity(0.07)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(account.displayLabel)
+            }
+        }
+    }
+}

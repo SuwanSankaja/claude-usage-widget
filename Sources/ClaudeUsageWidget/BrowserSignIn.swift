@@ -149,7 +149,7 @@ final class BrowserSignIn: ObservableObject {
     private func finish(_ account: Account) {
         task = nil
         phase = .idle
-        UsageStore.shared.signIn(cookieHeader: account.cookieHeader, browserAccount: account.label)
+        UsageStore.shared.add(cookieHeader: account.cookieHeader, browserAccount: account.label)
     }
 
     // MARK: - Reconnecting
@@ -198,7 +198,7 @@ final class BrowserSignIn: ObservableObject {
     func resumeAfterRelaunchIfNeeded() {
         guard UserDefaults.standard.bool(forKey: Self.resumeKey) else { return }
         UserDefaults.standard.removeObject(forKey: Self.resumeKey)
-        if !UsageStore.shared.isSignedIn { start() }
+        start()
     }
 
     /// Opens Full Disk Access and reveals this app in Finder, so it can be dragged into the list.

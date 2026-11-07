@@ -12,27 +12,35 @@ struct SettingsView: View {
     @AppStorage(Prefs.animateMascot) private var animateMascot = true
     @AppStorage(Prefs.mascotScale) private var mascotScale = 1.0
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var addingAccount = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            section("Account") {
-                if store.isSignedIn {
-                    HStack(spacing: 10) {
-                        ClaudeMark(size: 30)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Signed in to Claude")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text(store.snapshot.map { "\($0.planName) plan" } ?? "Loading plan…")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Sign Out", role: .destructive) { store.signOut() }
+            section(store.accounts.count > 1 ? "Accounts" : "Account") {
+                if store.hasAccounts {
+                    ForEach(store.accounts) { account in
+                        AccountSettingsRow(account: account, showsToggle: store.accounts.count > 1)
+                        Divider()
+                    }
+                    DisclosureGroup(isExpanded: $addingAccount) {
+                        SignInOptions().padding(.top, 6)
+                    } label: {
+                        Label("Add another account", systemImage: "plus.circle.fill")
+                            .foregroundStyle(Theme.claude)
+                            .contentShape(Rectangle())
+                            .onTapGesture { withAnimation { addingAccount.toggle() } }
+                    }
+                    if store.accounts.count > 1 {
+                        Text("Turned-off accounts stay signed in but are hidden from the mascot and menu bar.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     SignInOptions()
                 }
             }
+            .onChange(of: store.accounts.count) { addingAccount = false }
 
             section("Refresh every") {
                 Picker("", selection: $refreshMinutes) {
@@ -40,7 +48,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .onChange(of: refreshMinutes) { store.scheduleNextRefresh() }
+                .onChange(of: refreshMinutes) { store.rescheduleAll() }
             }
 
             section("Display") {
@@ -107,5 +115,49 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
         }
+    }
+}
+
+/// One account in Settings: who it is, its plan, a "show" switch and Sign Out.
+private struct AccountSettingsRow: View {
+    @EnvironmentObject private var store: UsageStore
+    @ObservedObject var account: AccountSession
+    let showsToggle: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ClaudeMark(size: 30)
+                .opacity(account.enabled ? 1 : 0.45)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.displayLabel)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(account.isSignedIn ? Color.secondary : Color.orange)
+            }
+            Spacer(minLength: 6)
+            if showsToggle {
+                Toggle("Show", isOn: Binding(
+                    get: { account.enabled },
+                    set: { store.setEnabled(account, $0) }
+                ))
+                .labelsHidden()
+                .controlSize(.small)
+                .disabled(!store.canHide(account))
+                .help(store.canHide(account)
+                      ? "Show this account on the mascot and in the menu bar"
+                      : "At least one account stays visible")
+            }
+            Button("Sign Out", role: .destructive) { store.remove(account) }
+                .controlSize(.small)
+        }
+    }
+
+    private var detail: String {
+        guard account.isSignedIn else { return "Signed out: sign in again to track it" }
+        let plan = account.snapshot.map { "\($0.planName) plan" } ?? "Loading plan…"
+        return account.enabled ? plan : "\(plan) · hidden"
     }
 }

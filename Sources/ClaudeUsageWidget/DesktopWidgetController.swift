@@ -7,6 +7,8 @@ final class WidgetState: ObservableObject {
     @Published var expanded = false
     /// The card is shown. It fades in after the window grows and out before it shrinks.
     @Published var cardVisible = false
+    /// The account whose card is open (or opens next).
+    @Published var selectedID: String?
     @Published var animationPaused = false
     /// Horizontal offset that keeps the mascot in place when the card is nudged on screen.
     @Published var mascotShift: CGFloat = 0
@@ -45,8 +47,15 @@ final class DesktopWidgetController {
     // MARK: - Expansion
 
     /// The card opens and closes only on a click, never on hover or at the end of a drag.
-    func toggleFromClick() {
+    /// Clicking another account's critter while a card is open switches to that account.
+    func toggleFromClick(accountID: String?) {
         if panel?.didDragThisPress == true { return }
+        if state.cardVisible, accountID != state.selectedID {
+            withAnimation(.easeInOut(duration: 0.2)) { state.selectedID = accountID }
+            UsageStore.shared.account(id: accountID)?.refreshIfStale(maxAge: 120)
+            return
+        }
+        state.selectedID = accountID
         setExpanded(!state.cardVisible)
     }
 
@@ -68,7 +77,7 @@ final class DesktopWidgetController {
             Task { @MainActor in
                 withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { self.state.cardVisible = true }
             }
-            UsageStore.shared.refreshIfStale(maxAge: 120)
+            UsageStore.shared.account(id: state.selectedID)?.refreshIfStale(maxAge: 120)
         } else {
             guard state.expanded, pendingCollapse == nil else { return }
             // Fade the card out fully before the window shrinks around the mascot.

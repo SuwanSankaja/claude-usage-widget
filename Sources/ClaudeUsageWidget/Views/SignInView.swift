@@ -21,13 +21,6 @@ struct SignInView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if case .signedOut(let reason?) = store.status {
-                Text(reason)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.center)
-            }
-
             SignInOptions()
 
             DisclosureGroup(isExpanded: $showKeyField) {
@@ -63,7 +56,7 @@ struct SignInView: View {
         var key = sessionKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if key.hasPrefix("sessionKey=") { key = String(key.dropFirst("sessionKey=".count)) }
         guard !key.isEmpty else { return }
-        store.signIn(cookieHeader: "sessionKey=\(key)")
+        store.add(cookieHeader: "sessionKey=\(key)")
         sessionKey = ""
     }
 }

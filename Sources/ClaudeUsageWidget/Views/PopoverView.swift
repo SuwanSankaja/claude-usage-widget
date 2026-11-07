@@ -2,58 +2,57 @@ import SwiftUI
 
 struct PopoverView: View {
     @EnvironmentObject private var store: UsageStore
+    @State private var selectedID: String?
 
     var body: some View {
         Group {
-            if !store.isSignedIn {
-                SignInView()
+            if let account = current {
+                main(account)
             } else {
-                main
+                SignInView()
             }
         }
         .frame(width: 340)
         .onAppear { store.refreshIfStale() }
     }
 
-    private var main: some View {
+    private var current: AccountSession? {
+        store.visibleAccounts.first { $0.id == selectedID } ?? store.primary
+    }
+
+    private func main(_ account: AccountSession) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 ClaudeMark()
                 Text("Your usage")
                     .font(.system(size: 15, weight: .semibold))
-                if let plan = store.snapshot?.planName {
+                if let plan = account.snapshot?.planName {
                     PlanBadge(plan: plan)
                 }
                 Spacer()
-                RefreshButton()
+                RefreshButton(account: account)
             }
 
-            if let snapshot = store.snapshot {
-                if let warning = UsageFormat.paceWarning(for: snapshot) {
-                    PaceBanner(text: warning)
-                }
-                UsageRows(snapshot: snapshot)
-            } else {
-                SkeletonRows()
+            if store.visibleAccounts.count > 1 {
+                AccountTabs(accounts: store.visibleAccounts, selectedID: account.id) { selectedID = $0 }
+            } else if account.hasRealLabel {
+                Text(account.displayLabel)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, -10)
             }
 
-            if case .error(let message) = store.status {
-                ErrorBanner(text: message)
-            }
+            AccountUsageContent(account: account)
 
             Divider()
-            footer
+            footer(account)
         }
         .padding(18)
     }
 
-    private var footer: some View {
+    private func footer(_ account: AccountSession) -> some View {
         HStack(spacing: 6) {
-            TimelineView(.everyMinute) { _ in
-                Text(updatedText)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            }
+            UpdatedLabel(account: account)
             Spacer()
             DesktopWidgetToggle()
             IconButton(systemName: "gearshape", size: 24, help: "Settings") {
@@ -63,13 +62,6 @@ struct PopoverView: View {
                 NSApp.terminate(nil)
             }
         }
-    }
-
-    private var updatedText: String {
-        if store.isRefreshing { return "Updating…" }
-        guard let fetched = store.snapshot?.fetchedAt else { return "Not updated yet" }
-        if Date.now.timeIntervalSince(fetched) < 60 { return "Updated just now" }
-        return "Updated \(fetched.formatted(.relative(presentation: .named)))"
     }
 }
 
