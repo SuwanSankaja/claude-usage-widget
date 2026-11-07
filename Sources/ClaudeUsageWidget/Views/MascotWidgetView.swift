@@ -127,7 +127,7 @@ private struct MascotColumn: View {
     let paused: Bool
     let scale: CGFloat
     let grows: Bool
-    /// Claude Code is signed in with this account: gold outline and badge.
+    /// Claude Code is signed in with this account: soft glow and badge.
     let isClaudeCode: Bool
     var part: Part = .whole
 
@@ -188,7 +188,7 @@ private struct MascotColumn: View {
             HStack(spacing: 3 * scale) {
                 if isClaudeCode {
                     Image(systemName: "terminal.fill")
-                        .foregroundStyle(Theme.gold)
+                        .foregroundStyle(Theme.claudeCode)
                 }
                 Text(account.isSignedIn ? (account.snapshot?.planName ?? " ") : "Signed out")
                     .foregroundStyle(account.isSignedIn ? Theme.claude : Color.secondary)

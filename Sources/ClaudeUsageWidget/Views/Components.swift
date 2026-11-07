@@ -3,7 +3,7 @@ import SwiftUI
 
 enum Theme {
     /// Marks the account Claude Code is signed in with.
-    static let gold = Color(red: 1.0, green: 0.78, blue: 0.22)
+    static let claudeCode = Color(red: 1.0, green: 0.62, blue: 0.45)
     static let claude = Color(red: 0.851, green: 0.467, blue: 0.341) // #D97757
 
     static func barColors(for percent: Double) -> [Color] {

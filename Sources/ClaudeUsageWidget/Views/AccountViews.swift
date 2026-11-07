@@ -78,7 +78,7 @@ struct AccountTabs: View {
                     HStack(spacing: 5) {
                         if store.isClaudeCodeAccount(account) {
                             Image(systemName: "terminal.fill")
-                                .foregroundStyle(selected ? .white : Theme.gold)
+                                .foregroundStyle(selected ? .white : Theme.claudeCode)
                         }
                         Text(account.shortLabel)
                             .lineLimit(1)
@@ -95,7 +95,7 @@ struct AccountTabs: View {
                     .padding(.vertical, 5)
                     .frame(maxWidth: stretch ? .infinity : nil)
                     .background(Capsule().fill(selected ? Theme.claude : Color.primary.opacity(0.07)))
-                    .overlay(Capsule().strokeBorder(Theme.gold, lineWidth: 1.5).opacity(store.isClaudeCodeAccount(account) ? 1 : 0))
+                    .overlay(Capsule().strokeBorder(Theme.claudeCode, lineWidth: 1.5).opacity(store.isClaudeCodeAccount(account) ? 1 : 0))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -112,8 +112,8 @@ struct ClaudeCodeBadge: View {
             .font(.system(size: 10, weight: .semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .foregroundStyle(Theme.gold)
-            .background(Capsule().fill(Theme.gold.opacity(0.16)))
+            .foregroundStyle(Theme.claudeCode)
+            .background(Capsule().fill(Theme.claudeCode.opacity(0.16)))
             .help("Claude Code on this Mac is signed in with this account")
     }
 }
