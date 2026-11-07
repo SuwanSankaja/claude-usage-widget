@@ -36,10 +36,16 @@ struct PopoverView: View {
             if store.visibleAccounts.count > 1 {
                 AccountTabs(accounts: store.visibleAccounts, selectedID: account.id) { selectedID = $0 }
             } else if account.hasRealLabel {
-                Text(account.displayLabel)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .padding(.top, -10)
+                HStack(spacing: 6) {
+                    Text(account.displayLabel)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    if store.isClaudeCodeAccount(account) { ClaudeCodeBadge() }
+                }
+                .padding(.top, -10)
+            }
+            if store.visibleAccounts.count > 1, store.isClaudeCodeAccount(account) {
+                ClaudeCodeBadge().padding(.top, -6)
             }
 
             AccountUsageContent(account: account)

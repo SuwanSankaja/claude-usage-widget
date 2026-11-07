@@ -65,11 +65,13 @@ struct PixelMascot: NSViewRepresentable {
     var rightGrip: MascotGrip?
     /// Where the eyes rest, toward the critter's companions (stage points).
     var gaze: CGVector = .zero
+    /// Soft glow: this is the account Claude Code is signed in with.
+    var highlighted = false
 
     func makeNSView(context: Context) -> MascotLayerView { MascotLayerView() }
 
     func updateNSView(_ view: MascotLayerView, context: Context) {
-        view.update(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, paused: paused)
+        view.update(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, highlighted: highlighted, paused: paused)
     }
 }
 
@@ -80,11 +82,14 @@ final class MascotLayerView: NSView {
         var leftGrip: MascotGrip?
         var rightGrip: MascotGrip?
         var gaze: CGVector
+        var highlighted: Bool
     }
 
     /// One grid unit in points; the critter is 16 × 11.5 units.
     static let u: CGFloat = 4
     private static let eyeColor = NSColor(white: 0.08, alpha: 1).cgColor
+    /// A lighter tint of the critter's own coral, so the glow reads as the critter lighting up.
+    static let glow = NSColor(red: 1.0, green: 0.62, blue: 0.45, alpha: 1)
 
     private let stage = CALayer()
     private var configuration: Configuration?
@@ -115,8 +120,8 @@ final class MascotLayerView: NSView {
         CATransaction.commit()
     }
 
-    func update(mood: MascotMood, lookingAround: Bool, leftGrip: MascotGrip?, rightGrip: MascotGrip?, gaze: CGVector, paused: Bool) {
-        let next = Configuration(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze)
+    func update(mood: MascotMood, lookingAround: Bool, leftGrip: MascotGrip?, rightGrip: MascotGrip?, gaze: CGVector, highlighted: Bool, paused: Bool) {
+        let next = Configuration(mood: mood, lookingAround: lookingAround, leftGrip: leftGrip, rightGrip: rightGrip, gaze: gaze, highlighted: highlighted)
         if next != configuration {
             configuration = next
             build(next)
@@ -149,6 +154,28 @@ final class MascotLayerView: NSView {
 
         // floater (vertical float) › critter (shiver) › parts
         let floater = container(in: stage)
+
+        // The Claude Code account glows softly behind its critter, breathing slowly.
+        // The glow is a shadow cast from a fixed path, so the render server draws it
+        // without an offscreen pass and it costs this process nothing.
+        if config.highlighted {
+            let glow = CALayer()
+            glow.frame = floater.bounds
+            let path = CGMutablePath()
+            // Body and arms only: the glow stays clear of the pill below the critter.
+            for rect in [(2.0, 1.0, 12.0, 7.0), (0, 5, 16, 2)] {
+                path.addRect(CGRect(x: rect.0 * u, y: rect.1 * u, width: rect.2 * u, height: rect.3 * u))
+            }
+            glow.shadowPath = path
+            glow.shadowColor = Self.glow.cgColor
+            glow.shadowOffset = .zero
+            glow.shadowRadius = 7
+            glow.shadowOpacity = 0.9
+            floater.addSublayer(glow)
+            oscillate(glow, "shadowOpacity", from: 1, to: 0.7, period: 3.4)
+            oscillate(glow, "shadowRadius", from: 7, to: 5.5, period: 3.4)
+        }
+
         // Held hands hang off the floater, so mood effects on the body never pull them apart.
         if let grip = config.leftGrip { holdingArm(x: 0, grip: grip, color: bodyColor, in: floater) }
         if let grip = config.rightGrip { holdingArm(x: 14, grip: grip, color: bodyColor, in: floater) }

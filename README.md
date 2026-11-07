@@ -18,6 +18,7 @@ A tiny native macOS menu bar app and desktop widget that shows your **claude.ai 
   - Each shown account gets its own critter, and they hold hands and look at each other: two side by side, three as that pair with one more just above, four as two pairs, one above the other. Click a critter to open that account's card. Click another to switch.
   - The menu bar popover has a tab for each account.
   - In **Settings → Accounts**, turn an account's switch off to hide it from the mascot and menu bar without signing it out. At least one and at most four accounts are shown at a time.
+- **Claude Code account**: the critter for the account that Claude Code on this Mac is signed in with glows softly in a lighter tint of its own coral, with a matching terminal icon next to its plan. The card, popover and Settings label it **Claude Code**. The app reads `~/.claude.json` and updates within a second when you `/login` to another account.
 - **Starts at login** automatically once installed to `/Applications`. You can turn this off in Settings.
 - **Interactive**:
   - Hover a bar to see a live countdown ("Resets in 2h 14m").
@@ -62,7 +63,8 @@ Without `--install`, the app is written to `build/Claude Usage.app`.
 | --- | --- |
 | Menu bar scene and preferences | `Sources/ClaudeUsageWidget/App.swift` |
 | claude.ai requests (`/api/organizations`, `/api/organizations/{id}/usage`) | `ClaudeAPI.swift` |
-| Polling, sleep/wake handling, caching | `UsageStore.swift` |
+| Accounts list, per-account polling, sleep/wake handling | `UsageStore.swift`, `AccountSession.swift` |
+| Which account Claude Code is signed in with | `ClaudeCodeWatcher.swift` |
 | Sign in through the default browser | `BrowserSignIn.swift` |
 | Reading and decrypting the browser's claude.ai cookies | `BrowserSession.swift` |
 | Private login window (with Google/Apple popups) | `LoginWindowController.swift` |

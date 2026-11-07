@@ -8,6 +8,8 @@ final class UsageStore: ObservableObject {
     static let shared = UsageStore()
 
     @Published private(set) var accounts: [AccountSession] = []
+    /// The account the Claude Code CLI is signed in with (see `ClaudeCodeWatcher`).
+    @Published private(set) var claudeCodeEmail: String?
     private(set) var isAsleep = false
     private var subscriptions: [String: AnyCancellable] = [:]
 
@@ -20,6 +22,16 @@ final class UsageStore: ObservableObject {
     /// The account the menu bar shows.
     var primary: AccountSession? { visibleAccounts.first }
     var hasAccounts: Bool { !accounts.isEmpty }
+
+    func setClaudeCodeEmail(_ email: String?) {
+        if email != claudeCodeEmail { claudeCodeEmail = email }
+    }
+
+    /// True when this account is the one Claude Code is using.
+    func isClaudeCodeAccount(_ account: AccountSession?) -> Bool {
+        guard let account, let email = claudeCodeEmail else { return false }
+        return account.label.caseInsensitiveCompare(email) == .orderedSame
+    }
 
     func account(id: String?) -> AccountSession? {
         accounts.first { $0.id == id }
