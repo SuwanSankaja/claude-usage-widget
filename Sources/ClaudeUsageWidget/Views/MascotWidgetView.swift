@@ -121,6 +121,10 @@ private struct MascotColumn: View {
     /// Which layer of the formation to draw.
     enum Part { case figure, labels, whole }
 
+    /// Accounts are passed by reference, which SwiftUI can't see change, so it would
+    /// skip redrawing this view when new usage arrives. Observing the store (which
+    /// forwards every account's changes) redraws it on each refresh.
+    @EnvironmentObject private var store: UsageStore
     let account: AccountSession?
     let spot: CritterFormation.Spot
     let isOpen: Bool
@@ -200,6 +204,8 @@ private struct MascotColumn: View {
 }
 
 private struct UsagePill: View {
+    /// Redraw on every refresh (see `MascotColumn.store`).
+    @EnvironmentObject private var store: UsageStore
     let account: AccountSession?
     let isOpen: Bool
     var scale: CGFloat = 1
